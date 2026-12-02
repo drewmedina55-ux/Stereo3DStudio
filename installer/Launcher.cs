@@ -11,8 +11,8 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyProduct("Stereo3DStudio")]
 [assembly: System.Reflection.AssemblyCompany("Drew Medina - drewmedina.com")]
 [assembly: System.Reflection.AssemblyDescription("2D to 3D image and video converter")]
-[assembly: System.Reflection.AssemblyVersion("1.4.1.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.4.1.0")]
+[assembly: System.Reflection.AssemblyVersion("1.4.2.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.4.2.0")]
 
 static class Launcher
 {
@@ -114,8 +114,12 @@ static class Launcher
         Log("exit code: " + code);
         if (code != 0)
         {
+            string hint = code == 103
+                ? "The app's Python runtime is missing or broken. Run the Stereo3D Studio setup again into the same " +
+                  "folder to repair it - your downloaded models are kept.\n\n"
+                : "";
             MessageBox.Show(
-                "Stereo3D Studio closed with an error (code " + code + ").\n\n" + Tail(bootPath, 1800) +
+                "Stereo3D Studio closed with an error (code " + code + ").\n\n" + hint + Tail(bootPath, 1800) +
                 "\n\nFull log: " + bootPath,
                 "Stereo3D Studio", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }

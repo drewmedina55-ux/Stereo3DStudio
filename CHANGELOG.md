@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.4.2
+
+- **Fix: "closed with an error (code 103) … No Python at …".** The installer could build the app's runtime on top of
+  a Python 3.12 that belonged to another app on the PC; when that app was moved, updated or removed, Stereo3D Studio
+  couldn't start. Setup now always downloads and uses its own Python inside the install folder (`runtime_python`),
+  ignores Pythons and uv settings found elsewhere, and checks the result.
+- If the runtime ever goes missing, the error now says to run the setup again to repair it (models are kept).
+
 ## 1.4.1
 
 - **SHARP is several seconds faster per frame.** Apple's SHARP code sent all ~1.2 million splats to the CPU every frame

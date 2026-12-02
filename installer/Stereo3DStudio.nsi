@@ -7,7 +7,7 @@
 
 Unicode true
 !ifndef VERSION
-  !define VERSION "1.4.1"
+  !define VERSION "1.4.2"
 !endif
 !ifndef SRC
   !define SRC ".."

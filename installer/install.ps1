@@ -9,7 +9,7 @@ $ProgressPreference = "SilentlyContinue"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
 $Root = Split-Path -Parent $PSScriptRoot
-$Version = "1.4.1"
+$Version = "1.4.2"
 $Runtime = Join-Path $Root "runtime"
 $Tools = Join-Path $PSScriptRoot "tools"
 $LogFile = Join-Path $Root "install_log.txt"
@@ -53,6 +53,11 @@ Get-ChildItem -Path $Root -Recurse -File -ErrorAction SilentlyContinue | Unblock
 
 # Keep everything self-contained inside the install folder
 $env:UV_PYTHON_INSTALL_DIR = Join-Path $Root "runtime_python"
+# Always use our own Python in runtime_python, never one found elsewhere on the PC (another app's Python can be
+# moved or deleted later, which breaks this app), and ignore any uv settings files on the PC.
+$env:UV_PYTHON_PREFERENCE = "only-managed"
+$env:UV_PYTHON_DOWNLOADS = "automatic"
+$env:UV_NO_CONFIG = "1"
 $env:UV_CACHE_DIR = Join-Path $PSScriptRoot ".uv-cache"
 $env:UV_LINK_MODE = "copy"
 $env:UV_HTTP_TIMEOUT = "600"
@@ -125,9 +130,18 @@ if (Test-Path $Runtime) {
     Warn "Removing previous runtime..."
     Remove-Item -Recurse -Force $Runtime
 }
-& $uv venv $Runtime --python 3.12 --seed
+& $uv python install 3.12
+if ($LASTEXITCODE -ne 0) { Fail "Could not download Python 3.12." }
+& $uv venv $Runtime --python 3.12 --python-preference only-managed --seed
 if ($LASTEXITCODE -ne 0) { Fail "Could not create the Python runtime." }
 $py = Join-Path $Runtime "Scripts\python.exe"
+# make sure the runtime really uses the Python inside this install
+$cfg = Join-Path $Runtime "pyvenv.cfg"
+$home_ = ((Get-Content $cfg | Where-Object { $_ -match '^\s*home\s*=' }) -replace '^\s*home\s*=\s*', '').Trim()
+if (-not $home_.StartsWith($env:UV_PYTHON_INSTALL_DIR, [System.StringComparison]::OrdinalIgnoreCase)) {
+    Fail "The runtime picked up a Python outside this install ($home_). Send install_log.txt."
+}
+Ok "Python: $home_"
 
 Step "Installing PyTorch ($Flavor) - a large download, about 2.5 GB for GPU" 18
 if ($Flavor -eq "cpu") {
