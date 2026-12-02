@@ -17,6 +17,11 @@ Stereo3D Studio is a desktop app built on [iw3](https://github.com/nagadomi/nuni
 2D-to-stereo engine. It estimates depth with modern AI depth models, builds a second eye for every frame, and encodes
 the result as side-by-side (SBS) 3D video — with a queue, presets, live preview and a one-click Windows installer.
 
+**New in 1.4.2 — steadier, faster SHARP video and an Update option in setup:** SHARP's fine detail is steadied
+between frames (about a third less flicker), SHARP predicts the next frame while the current one renders, a
+**Keep the PC awake while converting** toggle, and the setup wizard now offers **Update** (quick, keeps models,
+settings, Python and PyTorch) or **Fresh install**. Also fixes the *error 103 — No Python at …* startup crash.
+
 **New in 1.4.1 — faster SHARP:** several seconds saved on every frame (the splat shapes now stay on the graphics
 card), and SHARP renders at 720p by default for a usable video speed.
 
