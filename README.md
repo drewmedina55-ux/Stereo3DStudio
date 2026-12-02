@@ -302,16 +302,19 @@ of any model in Stereo3D Studio — fine hair, thin objects, even paintings and 
 1. Download the latest **`Stereo3DStudio_vX.Y_Setup.exe`** from [**Releases**](https://github.com/drewmedina55-ux/Stereo3DStudio/releases/latest).
 2. Run it. Windows may show *"Windows protected your PC"* because the installer isn't code-signed — click
    **More info → Run anyway**.
-3. Click through Welcome → License → Components (desktop shortcut, Depth Anything V2 Large) → Folder → **Install**.
-   Setup copies the app, then downloads a private Python 3.12, the PyTorch CUDA build that matches your driver and the
-   3D engine's packages, with the live log on screen (usually 5–20 minutes). No admin rights; nothing is installed
-   system-wide. The default folder is `%LOCALAPPDATA%\Programs\Stereo3D Studio`.
+3. Setup finds an existing install and offers:
+   - **Update** — replaces the program files only. Your models, settings, Python and PyTorch stay (they're set up
+     again only if they're missing or broken). Quick.
+   - **Fresh install** — Components (desktop shortcut, Depth Anything V2 Large) → Folder → **Install**: downloads a
+     private Python 3.12, the PyTorch CUDA build that matches your driver and the 3D engine's packages, with the live
+     log on screen (usually 5–20 minutes). It can also **move models over from older Stereo3D Studio folders** next to
+     the new one (it asks first; files already there aren't replaced and nothing is deleted).
+   No admin rights; nothing is installed system-wide. The default folder is `C:\Apps\Stereo3DStudio`.
 4. Finish with **Start Stereo3D Studio** ticked, or use the Desktop / Start-menu shortcut later.
 
-- **Updating:** run the newer setup into the same folder. Your **downloaded models are always kept** — only the
-  program files are replaced — and settings and presets stay as they are.
-- **Repairing:** run the setup again.
-- **Uninstalling:** Windows Settings → Apps → Stereo3D Studio. It asks before deleting your models (default: keep).
+- **The models folder is always kept** — by Update, Fresh install and Uninstall (which asks first; default: keep).
+- **Repairing:** run the setup again (Update repairs a broken Python runtime too).
+- **Uninstalling:** Windows Settings → Apps → Stereo3D Studio.
 
 **Zip package (alternative)**
 

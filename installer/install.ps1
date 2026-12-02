@@ -1,7 +1,9 @@
 # Stereo3D Studio installer - sets up the GPU runtime next to Stereo3DStudio.exe
 # Safe to re-run: it repairs or rebuilds the runtime.
-# The setup wizard runs it with -Unattended -ProgressFile <file>; the models folder is never touched.
-param([switch]$Cpu, [switch]$NoModels, [switch]$NoShortcuts, [switch]$Unattended,
+# The setup wizard runs it with -Unattended; the models folder is never touched.
+# -Update (the wizard's Update choice): keep the existing Python + PyTorch runtime when it works and only bring the
+# packages up to date - quick. A missing or broken runtime is rebuilt automatically.
+param([switch]$Cpu, [switch]$NoModels, [switch]$NoShortcuts, [switch]$Unattended, [switch]$Update,
       [ValidateSet("ask", "yes", "no")][string]$LargeModel = "ask", [string]$ProgressFile = "")
 
 $ErrorActionPreference = "Continue"
@@ -125,6 +127,24 @@ if (-not (Test-Path $uv)) { Fail "uv.exe missing after download." }
 Ok (& $uv --version)
 
 # ---------------------------------------------------------------- 3. runtime
+$py = Join-Path $Runtime "Scripts\python.exe"
+$healthy = $false
+if ($Update -and (Test-Path $py)) {
+    Step "Checking the existing Python runtime" 12
+    $cfg = Join-Path $Runtime "pyvenv.cfg"
+    $home_ = ""
+    if (Test-Path $cfg) { $home_ = ((Get-Content $cfg | Where-Object { $_ -match '^\s*home\s*=' }) -replace '^\s*home\s*=\s*', '').Trim() }
+    if ($home_ -and $home_.StartsWith($env:UV_PYTHON_INSTALL_DIR, [System.StringComparison]::OrdinalIgnoreCase)) {
+        $chk = Run-Logged $py @("-c", "import torch, torchvision, PySide6")
+        $healthy = ($chk -eq 0)
+    }
+    if ($healthy) { Ok "Python + PyTorch are fine - keeping them (Update)." }
+    else { Warn "The Python runtime is missing or broken - setting it up again." }
+} elseif ($Update) {
+    Warn "No Python runtime found in this folder - doing a full setup."
+}
+if ($healthy) { $NoModels = $true }   # Update: models stay as they are
+if (-not $healthy) {
 Step "Creating the Python 3.12 runtime" 12
 if (Test-Path $Runtime) {
     Warn "Removing previous runtime..."
@@ -154,6 +174,8 @@ if ($LASTEXITCODE -ne 0) {
     & $uv pip install --python $py torch torchvision --index-url "https://download.pytorch.org/whl/$Flavor"
     if ($LASTEXITCODE -ne 0) { Fail "PyTorch install failed." }
 }
+
+}   # end of: runtime (re)build
 
 Step "Installing the 3D engine and interface packages" 60
 $req = Join-Path $Root "engine\requirements.txt"

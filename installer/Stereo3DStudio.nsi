@@ -2,8 +2,10 @@
 ;
 ; Build (Windows or Linux):  makensis -DVERSION=1.4 -DSRC=<staged package folder> installer/Stereo3DStudio.nsi
 ; The staged folder is the release package WITHOUT a models folder. The wizard copies the app, then runs
-; installer\install.ps1 unattended (Python + PyTorch for this PC's GPU) and shows its output live.
-; The models folder is never overwritten or removed by an install or update.
+; installer\install.ps1 unattended and shows its output live.
+;   Update         replaces the program files only - models, settings, Python and PyTorch stay (rebuilt only if broken)
+;   Fresh install  sets up Python + PyTorch again, and offers to move models over from older Stereo3D Studio folders
+; The models folder is always kept - by Update, Fresh install and Uninstall (unless you say otherwise there).
 
 Unicode true
 !ifndef VERSION
@@ -21,7 +23,7 @@ Name "${APP} ${VERSION}"
 OutFile "Stereo3DStudio_v${VERSION}_Setup.exe"
 ; per-user install: no admin rights, and the app can write its models folder next to itself
 RequestExecutionLevel user
-InstallDir "$LOCALAPPDATA\Programs\${APP}"
+InstallDir "C:\Apps\Stereo3DStudio"
 InstallDirRegKey HKCU "${APP_KEY}" "InstallDir"
 SetCompressor /SOLID lzma
 ShowInstDetails show
@@ -43,6 +45,7 @@ VIAddVersionKey "LegalCopyright" "Copyright (C) 2026 Drew Medina"
 !include "LogicLib.nsh"
 !include "FileFunc.nsh"
 !include "x64.nsh"
+!include "nsDialogs.nsh"
 
 !define MUI_ICON "${SRC}\assets\stereo3dstudio.ico"
 !define MUI_UNICON "${SRC}\assets\stereo3dstudio.ico"
@@ -56,10 +59,12 @@ VIAddVersionKey "LegalCopyright" "Copyright (C) 2026 Drew Medina"
 !define MUI_COMPONENTSPAGE_SMALLDESC
 
 !define MUI_WELCOMEPAGE_TITLE "Welcome to ${APP} ${VERSION}"
-!define MUI_WELCOMEPAGE_TEXT "${APP} turns 2D videos and pictures into 3D for the Samsung Odyssey 3D, 3D TVs and VR headsets, and makes depth maps.$\r$\n$\r$\nSetup copies the app, then downloads Python and PyTorch for your NVIDIA GPU (about 3 GB — usually 5 to 20 minutes).$\r$\n$\r$\nUpdating? Install into the same folder: your downloaded models are always kept."
+!define MUI_WELCOMEPAGE_TEXT "${APP} turns 2D videos and pictures into 3D for the Samsung Odyssey 3D, 3D TVs and VR headsets, and makes depth maps.$\r$\n$\r$\nNext you choose:$\r$\n$\r$\n  - Update: replaces the program files only. Your models, settings, Python and PyTorch stay. Quick.$\r$\n  - Fresh install: sets everything up again (about 3 GB, usually 5 to 20 minutes). Your models folder is still kept.$\r$\n$\r$\nPlease close ${APP} before you continue."
 !insertmacro MUI_PAGE_WELCOME
 !define MUI_LICENSEPAGE_TEXT_TOP "${APP} is free for personal and other non-commercial use, and may not be sold."
 !insertmacro MUI_PAGE_LICENSE "${SRC}\LICENSE"
+Page custom ModePage ModePageLeave
+!define MUI_PAGE_CUSTOMFUNCTION_PRE SkipIfUpdate
 !insertmacro MUI_PAGE_COMPONENTS
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
@@ -75,6 +80,53 @@ VIAddVersionKey "LegalCopyright" "Copyright (C) 2026 Drew Medina"
 !insertmacro MUI_LANGUAGE "English"
 
 Var SetupFailed
+Var Mode          ; "update" or "fresh"
+Var Existing      ; folder of an existing install ("" if none)
+Var Dlg
+Var RbUpdate
+Var RbFresh
+
+; ------------------------------------------------------------------------------------------------ install or update
+Function ModePage
+  !insertmacro MUI_HEADER_TEXT "Install or update" "Choose how to set up ${APP} ${VERSION}."
+  nsDialogs::Create 1018
+  Pop $Dlg
+  ${If} $Existing != ""
+    ${NSD_CreateLabel} 0 0 100% 28u "${APP} is already installed in:$\r$\n$Existing"
+  ${Else}
+    ${NSD_CreateLabel} 0 0 100% 28u "No ${APP} install was found. Choose Fresh install (or Update and point it at an existing ${APP} folder)."
+  ${EndIf}
+  Pop $0
+  ${NSD_CreateRadioButton} 0 36u 100% 12u "&Update (recommended when ${APP} is installed)"
+  Pop $RbUpdate
+  ${NSD_CreateLabel} 12u 50u 95% 26u "Replaces the program files only. Keeps your models, settings, Python and PyTorch (they are set up again only if they are missing or broken). Quick."
+  Pop $0
+  ${NSD_CreateRadioButton} 0 82u 100% 12u "&Fresh install"
+  Pop $RbFresh
+  ${NSD_CreateLabel} 12u 96u 95% 34u "Sets up Python and PyTorch for your GPU again (about 3 GB). The models folder in the target folder is kept, and you can bring models over from older ${APP} folders."
+  Pop $0
+  ${If} $Mode == "update"
+    ${NSD_Check} $RbUpdate
+  ${Else}
+    ${NSD_Check} $RbFresh
+  ${EndIf}
+  nsDialogs::Show
+FunctionEnd
+
+Function ModePageLeave
+  ${NSD_GetState} $RbUpdate $0
+  ${If} $0 == ${BST_CHECKED}
+    StrCpy $Mode "update"
+  ${Else}
+    StrCpy $Mode "fresh"
+  ${EndIf}
+FunctionEnd
+
+Function SkipIfUpdate
+  ${If} $Mode == "update"
+    Abort          ; Update keeps the current components and shortcuts
+  ${EndIf}
+FunctionEnd
 
 ; ------------------------------------------------------------------------------------------------ install
 Section "${APP} (required)" SecApp
@@ -82,7 +134,12 @@ Section "${APP} (required)" SecApp
   SetShellVarContext current
   StrCpy $SetupFailed "0"
 
-  ; refresh the program code on update so no outdated files linger — never the models folder
+  ${If} $Mode == "update"
+    DetailPrint "Update: keeping models, settings, Python and PyTorch."
+  ${Else}
+    DetailPrint "Fresh install: keeping the models folder."
+  ${EndIf}
+  ; refresh the program code so no outdated files linger — never the models folder
   RMDir /r "$INSTDIR\app"
   RMDir /r "$INSTDIR\engine"
   RMDir /r "$INSTDIR\thirdparty"
@@ -109,6 +166,10 @@ SectionEnd
 
 Section "Desktop shortcut" SecDesktop
   SetShellVarContext current
+  ${If} $Mode == "update"
+  ${AndIfNot} ${FileExists} "$DESKTOP\${APP}.lnk"
+    Return         ; Update doesn't bring back a desktop shortcut you removed
+  ${EndIf}
   CreateShortCut "$DESKTOP\${APP}.lnk" "$INSTDIR\${EXE}" "" "$INSTDIR\${EXE}" 0 SW_SHOWNORMAL "" "2D to 3D converter"
 SectionEnd
 
@@ -126,10 +187,20 @@ Section "-Runtime setup" SecRuntime
   ${IfNot} ${FileExists} "$1"
     StrCpy $1 "$SYSDIR\WindowsPowerShell\v1.0\powershell.exe"
   ${EndIf}
-  DetailPrint "Setting up Python, PyTorch and the 3D engine for your GPU (5–20 minutes)…"
-  DetailPrint "Details are also saved to $INSTDIR\install_log.txt"
   SetDetailsPrint both
-  nsExec::ExecToLog '"$1" -NoProfile -ExecutionPolicy Bypass -File "$INSTDIR\installer\install.ps1" -Unattended -NoShortcuts -LargeModel $0'
+  ${If} $Mode == "update"
+    StrCpy $3 "-Update"
+    StrCpy $0 "no"
+    DetailPrint "Updating the 3D engine packages (Python and PyTorch are kept unless they need repair)…"
+  ${Else}
+    StrCpy $3 ""
+    DetailPrint "Looking for models in older ${APP} folders…"
+    nsExec::ExecToLog '"$1" -NoProfile -ExecutionPolicy Bypass -File "$INSTDIR\installer\move_models.ps1" -Target "$INSTDIR"'
+    Pop $2
+    DetailPrint "Setting up Python, PyTorch and the 3D engine for your GPU (5–20 minutes)…"
+  ${EndIf}
+  DetailPrint "Details are also saved to $INSTDIR\install_log.txt"
+  nsExec::ExecToLog '"$1" -NoProfile -ExecutionPolicy Bypass -File "$INSTDIR\installer\install.ps1" -Unattended -NoShortcuts -LargeModel $0 $3'
   Pop $2
   ${If} $2 != "0"
     StrCpy $SetupFailed "1"
@@ -150,6 +221,21 @@ Function .onInit
   ${IfNot} ${RunningX64}
     MessageBox MB_ICONSTOP|MB_OK "${APP} needs 64-bit Windows 10 or 11."
     Abort
+  ${EndIf}
+  ; find an existing install (Windows Settings > Apps entry) and offer to update it
+  StrCpy $Existing ""
+  ReadRegStr $0 HKCU "${UNINST_KEY}" "InstallLocation"
+  ${If} $0 != ""
+  ${AndIf} ${FileExists} "$0\${EXE}"
+    StrCpy $Existing $0
+    StrCpy $INSTDIR $0
+  ${ElseIf} ${FileExists} "$INSTDIR\${EXE}"
+    StrCpy $Existing $INSTDIR
+  ${EndIf}
+  ${If} $Existing != ""
+    StrCpy $Mode "update"
+  ${Else}
+    StrCpy $Mode "fresh"
   ${EndIf}
 FunctionEnd
 

@@ -4,10 +4,14 @@ Created by Drew Medina - https://drewmedina.com
 Made with Claude Opus 5.5
 
 INSTALL
-  Setup wizard (Stereo3DStudio_v1.4.2_Setup.exe): just run it and follow the
-  steps. To update, run the newer setup into the same folder - your
-  downloaded models are always kept. To repair, run the setup again.
-  Uninstall from Windows Settings > Apps (it asks before deleting models).
+  Setup wizard (Stereo3DStudio_v1.4.2_Setup.exe): run it. It finds an
+  existing install (default C:\Apps\Stereo3DStudio) and offers:
+    Update         replaces the program files only - models, settings,
+                   Python and PyTorch stay. Quick.
+    Fresh install  sets up Python and PyTorch again, and can move models
+                   over from older Stereo3D Studio folders (asks first).
+  The models folder is always kept. Uninstall from Windows Settings > Apps
+  (it asks before deleting models).
 
   Zip package:
   1. Extract this whole folder where you want the app to live

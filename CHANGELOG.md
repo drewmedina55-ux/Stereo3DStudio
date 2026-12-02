@@ -2,6 +2,11 @@
 
 ## 1.4.2
 
+- **Setup wizard: Update or Fresh install.** Setup finds an existing install and offers **Update** (replaces the
+  program files only; models, settings, Python and PyTorch stay — quick, and a missing or broken runtime is rebuilt
+  automatically) or **Fresh install** (sets up Python and PyTorch again, and offers to move models over from older
+  Stereo3D Studio folders next to the new one — it asks first, never replaces files and deletes nothing). The default
+  folder is now `C:\Apps\Stereo3DStudio`.
 - **Fix: "closed with an error (code 103) … No Python at …".** The installer could build the app's runtime on top of
   a Python 3.12 that belonged to another app on the PC; when that app was moved, updated or removed, Stereo3D Studio
   couldn't start. Setup now always downloads and uses its own Python inside the install folder (`runtime_python`),
