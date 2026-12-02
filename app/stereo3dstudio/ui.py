@@ -1729,6 +1729,11 @@ class MainWindow(QMainWindow):
                                   "about twice as fast as 1080p; 1080p is a little sharper.")
         for label, v in S.SHARP_RENDER.items():
             self.cb_sharp.addItem(label, v)
+        self.ck_sharp_stab = QCheckBox("SHARP: steady fine detail between frames (video)")
+        self.ck_sharp_stab.setToolTip("SHARP rebuilds every frame on its own, so small details can shimmer. This lines "
+                                      "up the previous frame with optical flow and steadies the fine detail where it "
+                                      "matches (moving objects and scene cuts are left alone). A little slower.")
+        g.addWidget(self.ck_sharp_stab, g.rowCount(), 1)
         self.cb_synth = self._row(g, "Synthesize", QComboBox(),
                                   "Both = artifacts split between eyes. Left/Right = one eye stays original.")
         for label, v in (("Both eyes", "both"), ("Right eye only", "right"), ("Left eye only", "left")):
@@ -1967,7 +1972,10 @@ class MainWindow(QMainWindow):
         self.ck_fp16 = QCheckBox("FP16 / mixed precision (faster)")
         self.ck_lowvram = QCheckBox("Low VRAM mode")
         self.ck_stream = QCheckBox("Multiple CUDA streams")
-        for c in (self.ck_fp16, self.ck_lowvram, self.ck_stream):
+        self.ck_awake = QCheckBox("Keep the PC awake while converting")
+        self.ck_awake.setToolTip("Stops Windows from going to sleep during a conversion, so long renders don't stall. "
+                                 "The screen can still turn off. Normal sleep returns when the queue finishes.")
+        for c in (self.ck_fp16, self.ck_lowvram, self.ck_stream, self.ck_awake):
             g.addWidget(c, g.rowCount(), 1)
         b_free = QPushButton("Unload model from VRAM")
         b_free.clicked.connect(lambda: (self.converter.free_model(), self.append_log("Model unloaded.")))
@@ -1990,6 +1998,8 @@ class MainWindow(QMainWindow):
         self._set_combo_data(self.cb_res, s["resolution"])
         self._set_combo_data(self.cb_method, s["method"])
         self._set_combo_data(self.cb_sharp, s.get("sharp_render", 720))
+        self.ck_sharp_stab.setChecked(bool(s.get("sharp_stabilize", True)))
+        self.ck_awake.setChecked(bool(s.get("keep_awake", True)))
         self._method_changed()
         self.sl_div.setValue(s["divergence"])
         self.sl_conv.setValue(s["convergence"])
@@ -2052,6 +2062,8 @@ class MainWindow(QMainWindow):
             "resolution": self.cb_res.currentData(),
             "method": self.cb_method.currentData(),
             "sharp_render": self.cb_sharp.currentData(),
+            "sharp_stabilize": self.ck_sharp_stab.isChecked(),
+            "keep_awake": self.ck_awake.isChecked(),
             "divergence": round(self.sl_div.value(), 3),
             "convergence": round(self.sl_conv.value(), 3),
             "foreground_scale": round(self.sl_fg.value(), 2),
@@ -2135,6 +2147,7 @@ class MainWindow(QMainWindow):
         sharp = self.cb_method.currentData() == "sharp"
         self.cb_model.setEnabled(not sharp)
         self.cb_sharp.setEnabled(sharp)
+        self.ck_sharp_stab.setEnabled(sharp)
         self.cb_model.setToolTip("Not used by SHARP — it predicts its own 3D scene from the picture." if sharp else "")
         self.cb_method.setToolTip(
             "SHARP (Apple): turns each picture into a 3D scene of Gaussian splats and films it with two virtual "

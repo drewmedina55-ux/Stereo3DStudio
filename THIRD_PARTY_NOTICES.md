@@ -20,6 +20,7 @@
 | PyAV, FFmpeg libraries | BSD / LGPL |
 | diffusers, transformers, peft (Hugging Face) — used to run Lotus / Lotus-2 | Apache 2.0 |
 | bitsandbytes — 4-bit Lotus-2 | MIT |
+| OpenCV (opencv-python-headless) — optical flow for SHARP's steady fine detail | Apache 2.0 |
 | Other Python packages from `engine/requirements.txt` | their respective licenses |
 
 ## Depth models (downloaded on first use or from the Models window)

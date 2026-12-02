@@ -2,6 +2,17 @@
 
 ## 1.4.2
 
+- **SHARP: steady fine detail (video).** New option under SHARP render, on by default: the previous frame is lined up
+  with optical flow (OpenCV DIS) and the fine detail is steadied wherever it matches, which reduces SHARP's frame-to-
+  frame shimmer (about a third less flicker in tests). Moving objects, occlusions and scene cuts are left alone, and
+  the thresholds calibrate themselves on each shot. Setup now installs `opencv-python-headless`.
+- **SHARP: predict and render at the same time.** On NVIDIA GPUs, SHARP predicts the next frame on its own CUDA stream
+  while the current frame is rendered — same output, less waiting. If the GPU runs out of memory it falls back to one
+  frame at a time by itself.
+- **Keep the PC awake while converting** (GPU tab, on by default): Windows won't go to sleep during a conversion; the
+  screen can still turn off.
+- Ideas from jerg-git's ComfyUI-SHARP-VR-Video v0.2–v0.4 (temporal detail stabilization, pipelined inference and
+  rendering, display-awake protection) — implemented independently for Stereo3D Studio.
 - **Setup wizard: Update or Fresh install.** Setup finds an existing install and offers **Update** (replaces the
   program files only; models, settings, Python and PyTorch stay — quick, and a missing or broken runtime is rebuilt
   automatically) or **Fresh install** (sets up Python and PyTorch again, and offers to move models over from older

@@ -139,6 +139,9 @@ DEFAULTS = {
     "batch_size": 4,
     "low_vram": False,
     "fp16": True,
+    "sharp_stabilize": True,        # SHARP on video: steady fine detail between frames (optical flow)
+    "sharp_pipeline": True,         # SHARP on video: predict the next frame while rendering this one (GPU)
+    "keep_awake": True,             # keep the PC from sleeping while converting
     "sharp_render": 720,            # SHARP on video: render the eyes at most this tall (0 = processing size)
     "max_workers": 0,
     "cuda_stream": False,
@@ -184,6 +187,7 @@ BUILTIN_PRESETS = {
     "Experimental · SHARP 3D scene image (Odyssey)": {"method": "sharp", "layout": "Half SBS (Odyssey 3D / 3D TVs)",
                                                 "sharp_render": 720, "max_height": 1080, "keep_source_fps": False,
                                                 "max_fps": 30.0, "fp16": True, "ema_normalize": True,
+                                                "sharp_stabilize": True,
                                                 "video_codec": "hevc_nvenc", "enc_preset": "p4"},
 }
 

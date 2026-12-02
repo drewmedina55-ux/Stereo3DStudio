@@ -360,3 +360,95 @@ def pad_16x9(t, new_w=None):
         return t
     left = (new_w - W) // 2
     return F.pad(t, (left, new_w - W - left, 0, 0))
+
+
+# ======================================================================================= video: detail stabilization
+def _gauss(x, sigma):
+    """Separable Gaussian blur of (C,H,W)."""
+    r = max(1, int(round(sigma * 3)))
+    t = torch.arange(-r, r + 1, device=x.device, dtype=x.dtype)
+    k = torch.exp(-0.5 * (t / sigma) ** 2)
+    k = k / k.sum()
+    c = x.shape[0]
+    y = F.conv2d(F.pad(x[None], (r, r, 0, 0), mode="replicate"), k.view(1, 1, 1, -1).expand(c, 1, 1, -1), groups=c)
+    y = F.conv2d(F.pad(y, (0, 0, r, r), mode="replicate"), k.view(1, 1, -1, 1).expand(c, 1, -1, 1), groups=c)
+    return y[0]
+
+
+class DetailStabilizer:
+    """Steadies SHARP's fine detail from frame to frame (video).
+
+    SHARP rebuilds every frame on its own, so small details shimmer slightly between frames. For each eye, the previous
+    finished frame is moved onto the current one with optical flow (OpenCV DIS, measured on the source video), and
+    where it lines up well, the fine detail is blended with it. Colours and shapes always come from the current frame;
+    occlusions, fast motion and scene cuts are detected and left alone. The thresholds calibrate themselves on the
+    first frames of each shot."""
+
+    def __init__(self, strength=0.75, flow_h=360):
+        import cv2
+        self.cv2 = cv2
+        self.strength = float(strength)
+        self.flow_h = int(flow_h)
+        self.dis = cv2.DISOpticalFlow_create(cv2.DISOPTICAL_FLOW_PRESET_FAST)
+        self.reset()
+
+    def reset(self):
+        self.prev_gray = None
+        self.prev_eyes = None
+        self.noise = []           # per-frame median errors (calibration)
+
+    def _gray(self, img):
+        _, H, W = img.shape
+        h = min(self.flow_h, H)
+        w = max(16, round(W * h / H))
+        small = F.interpolate(img[None].float(), size=(h, w), mode="area")[0]
+        g = (0.299 * small[0] + 0.587 * small[1] + 0.114 * small[2]).clamp(0, 1)
+        return (g * 255).round().to(torch.uint8).cpu().numpy()
+
+    def _grid(self, flow, ew, eh, device):
+        """Flow (h,w,2) from the current to the previous frame -> grid_sample grid in eye space."""
+        fh, fw = flow.shape[:2]
+        f = torch.from_numpy(flow).to(device).permute(2, 0, 1)[None]
+        f = F.interpolate(f, size=(eh, ew), mode="bilinear", align_corners=False)[0]
+        ys, xs = torch.meshgrid(torch.arange(eh, device=device, dtype=torch.float32) + 0.5,
+                                torch.arange(ew, device=device, dtype=torch.float32) + 0.5, indexing="ij")
+        x = xs + f[0] * (ew / fw)
+        y = ys + f[1] * (eh / fh)
+        valid = ((x >= 0) & (x <= ew) & (y >= 0) & (y <= eh)).float()
+        grid = torch.stack([x / ew * 2 - 1, y / eh * 2 - 1], -1)[None]
+        return grid, valid
+
+    @torch.inference_mode()
+    def apply(self, src, eyes):
+        """src: the source frame (3,H,W); eyes: [L, R] (3,eh,ew) -> stabilized [L, R]."""
+        gray = self._gray(src)
+        if self.prev_gray is None or self.prev_gray.shape != gray.shape or self.prev_eyes is None or \
+                any(p.shape != e.shape for p, e in zip(self.prev_eyes, eyes)):
+            self.prev_gray, self.prev_eyes = gray, [e.clone() for e in eyes]
+            return eyes
+        flow = self.dis.calc(gray, self.prev_gray, None)
+        _, eh, ew = eyes[0].shape
+        grid, valid = self._grid(flow, ew, eh, eyes[0].device)
+        out = []
+        errs = []
+        warped_all = []
+        for prev, cur in zip(self.prev_eyes, eyes):
+            warped = F.grid_sample(prev[None], grid, mode="bilinear", padding_mode="border", align_corners=False)[0]
+            err = (_gauss(warped, 1.5) - _gauss(cur, 1.5)).abs().mean(0)
+            err = F.max_pool2d(err[None, None], 7, 1, 3)[0, 0]     # be careful near edges that don't line up
+            warped_all.append(warped)
+            errs.append(err)
+        med = float(torch.stack([e.median() for e in errs]).mean())
+        if med > 0.1:                                       # scene cut / failed flow: start over
+            self.reset()
+            self.prev_gray, self.prev_eyes = gray, [e.clone() for e in eyes]
+            return eyes
+        self.noise = (self.noise + [med])[-30:]
+        thr = min(0.08, max(0.015, 4 * sorted(self.noise)[len(self.noise) // 2]))
+        for warped, cur, err in zip(warped_all, eyes, errs):
+            a = (self.strength * (1 - err / thr).clamp(0, 1) * valid)[None]
+            d_cur = cur - _gauss(cur, 2.0)
+            d_prev = warped - _gauss(warped, 2.0)
+            out.append((cur + a * (d_prev - d_cur)).clamp(0, 1))
+        self.prev_gray, self.prev_eyes = gray, [o.clone() for o in out]
+        return out

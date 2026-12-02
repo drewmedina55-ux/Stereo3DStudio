@@ -1,6 +1,7 @@
 """Bridge between the Stereo3D Studio UI and the iw3 engine (nunif)."""
 import gc
 import os
+import sys
 import threading
 import time
 import traceback
@@ -382,6 +383,24 @@ def _right_half(f):
     return half
 
 
+def _is_cuda(device):
+    return getattr(device, "type", "") == "cuda"
+
+
+def keep_awake(on):
+    """Windows: keep the PC from going to sleep while converting (the screen may still turn off).
+    Applies to the calling thread until called with False or the thread ends. Returns True if it was switched on."""
+    if sys.platform != "win32":
+        return False
+    try:
+        import ctypes
+        ES_CONTINUOUS, ES_SYSTEM_REQUIRED = 0x80000000, 0x00000001
+        flags = ES_CONTINUOUS | (ES_SYSTEM_REQUIRED if on else 0)
+        return bool(ctypes.windll.kernel32.SetThreadExecutionState(flags)) and on
+    except Exception:
+        return False
+
+
 class _TapCallback:
     """Wraps iw3's per-frame callback and hands every Nth finished stereo frame to the UI."""
 
@@ -547,6 +566,7 @@ class Converter:
     def _run(self, jobs, settings, output_dir):
         stopped = False
         layout = settings.get("layout", "")
+        awake = keep_awake(bool(settings.get("keep_awake", True)))
         if self.on_frame is not None:
             _LIVE["sink"] = lambda im, n: self.on_frame(im, n, layout)
         try:
@@ -601,6 +621,8 @@ class Converter:
                     self.on_item(index, "Error", str(e))
                     self.on_log(f"✖ {path.basename(input_path)}: {e}\n{traceback.format_exc()}")
         finally:
+            if awake:
+                keep_awake(False)                      # let Windows sleep again
             _LIVE["sink"] = None
             _LIVE["title"] = None
             _LIVE["depth_only"] = False
@@ -622,7 +644,7 @@ class Converter:
             raise RuntimeError(f"SHARP doesn't support the “{layout}” layout yet — choose SBS, top-bottom, "
                                "cross-eyed, anaglyph or a depth layout.")
 
-    def _sharp_render(self, net, settings, img, layout, pad16, smooth=None, cap=0):
+    def _sharp_render(self, net, settings, img, layout, pad16, smooth=None, cap=0, g=None, stab=None):
         """(3,H,W) 0..1 picture on the GPU -> SHARP scene -> finished frame in `layout` (3,h,w) 0..1.
 
         Each eye is rendered straight at the size it ends up in the layout (half width for Half SBS, nothing at
@@ -631,7 +653,8 @@ class Converter:
         from . import sharp3d as SH
         _, H, W = img.shape
         f_px = SH.focal_px(W, H)
-        g = SH.predict(net, img, f_px, half=bool(settings.get("fp16", True)))
+        if g is None:                                     # video pipelining passes the scene in, already predicted
+            g = SH.predict(net, img, f_px, half=bool(settings.get("fp16", True)))
         depth_layout = "Depth" in layout
         half_x = layout.startswith(("Half SBS", "Half RGB"))
         half_y = layout.startswith("Half Top")
@@ -654,6 +677,8 @@ class Converter:
             out = SH.compose("RGB + Depth", small, small, depth=D, image=small)      # depth-only keeps the right half
             final = (eh0, 2 * ew0)
         else:
+            if stab is not None:                          # video: steady the fine detail between frames
+                L, R = stab.apply(img, [L, R])
             if pw > ew:
                 L, R = SH.pad_16x9(L, pw), SH.pad_16x9(R, pw)
             comp = {"Half SBS": "Full SBS", "Half Top": "Full Top"}
@@ -702,6 +727,7 @@ class Converter:
         (processing size, codec, FPS limit, audio copy, title, live view, _tmp_ name until finished)."""
         import nunif.utils.video as VU
         from iw3.utils import add_preprocess_vf, extract_frame_rgb_alpha, make_video_codec_option
+        from . import sharp3d as SH
         layout = settings["layout"]
         self._sharp_check_layout(layout)
         args = build_args(settings, input_path, output_dir)
@@ -731,24 +757,83 @@ class Converter:
                 colorspace=args.colorspace, options=make_video_codec_option(args, input_path),
                 container_options={"movflags": "+faststart"} if args.video_format == "mp4" else {})
 
-        @torch.inference_mode()
-        def frame_callback(frame):
-            if frame is None:                                   # flush: nothing is buffered
+        stab = None
+        if settings.get("sharp_stabilize", True) and "Depth" not in layout:
+            try:
+                stab = SH.DetailStabilizer()
+            except Exception as e:                              # OpenCV missing: carry on without it
+                self.on_log(f"Steady fine detail is off ({e}). Run the setup (Update) to add OpenCV.")
+        half = bool(settings.get("fp16", True))
+        # Pipelining: while one frame is being rendered, SHARP already predicts the next one on its own CUDA stream.
+        pipe = {"on": bool(settings.get("sharp_pipeline", True)) and _is_cuda(device), "pool": None,
+                "stream": None}
+        if pipe["on"]:
+            from concurrent.futures import ThreadPoolExecutor
+            pipe["pool"] = ThreadPoolExecutor(max_workers=1, thread_name_prefix="sharp-predict")
+            pipe["stream"] = torch.cuda.Stream(device=device)
+        pending = []                                            # [(frame tensor, future or None)]
+
+        def submit(x):
+            if not pipe["on"]:
                 return None
-            x, _alpha = extract_frame_rgb_alpha(frame, device)
-            out = self._sharp_render(net, settings, x.float(), layout, pad16, smooth, cap=cap)
+            ready = torch.cuda.Event()
+            ready.record()                                      # x is finished on the main stream
+            f_px = SH.focal_px(x.shape[2], x.shape[1])
+
+            def job():
+                with torch.cuda.stream(pipe["stream"]):
+                    pipe["stream"].wait_event(ready)
+                    g = SH.predict(net, x, f_px, half=half)
+                    pipe["stream"].synchronize()
+                return g
+            return pipe["pool"].submit(job)
+
+        def finish(x, fut):
+            g = None
+            if fut is not None:
+                try:
+                    g = fut.result()
+                    main = torch.cuda.current_stream()
+                    for t in vars(g).values():                  # used on the main stream from here on
+                        if torch.is_tensor(t):
+                            t.record_stream(main)
+                except torch.cuda.OutOfMemoryError:
+                    torch.cuda.empty_cache()
+                    pipe["on"] = False                          # not enough VRAM for both at once: one at a time
+                    self.on_log("SHARP: not enough GPU memory to predict and render at the same time — "
+                                "continuing one frame at a time.")
+                    g = None
+            out = self._sharp_render(net, settings, x, layout, pad16, smooth, cap=cap, g=g, stab=stab)
             if out.shape[1] % 2 or out.shape[2] % 2:            # encoders need even sizes
                 out = F.pad(out, (0, out.shape[2] % 2, 0, out.shape[1] % 2))
             return out
 
+        @torch.inference_mode()
+        def frame_callback(frame):
+            if frame is None:                                   # flush the frame still in flight
+                outs = [finish(x, fut) for x, fut in pending]
+                pending.clear()
+                return outs or None
+            x, _alpha = extract_frame_rgb_alpha(frame, device)
+            x = x.float()
+            pending.append((x, submit(x)))
+            if len(pending) < 2 and pipe["on"]:
+                return None                                     # first frame: start predicting, nothing out yet
+            x0, fut0 = pending.pop(0)
+            return finish(x0, fut0)
+
         self.on_log(f"▶ {path.basename(input_path)} (SHARP 3D scene, every frame — this is slow; "
                     "try a short clip or Conversion preview first)")
-        VU.process_video(
-            input_path, dest, config_callback=config_callback, frame_callback=frame_callback,
-            vf=add_preprocess_vf(args.vf, args), stop_event=self.stop_event, suspend_event=self.suspend_event,
-            tqdm_fn=lambda **kw: ProgressBar(self.on_progress, **kw), title=path.basename(input_path),
-            start_time=args.start_time, end_time=args.end_time, device=device,
-            hwaccel=args.hwaccel, disable_software_fallback=getattr(args, "disable_software_fallback", False))
+        try:
+            VU.process_video(
+                input_path, dest, config_callback=config_callback, frame_callback=frame_callback,
+                vf=add_preprocess_vf(args.vf, args), stop_event=self.stop_event, suspend_event=self.suspend_event,
+                tqdm_fn=lambda **kw: ProgressBar(self.on_progress, **kw), title=path.basename(input_path),
+                start_time=args.start_time, end_time=args.end_time, device=device,
+                hwaccel=args.hwaccel, disable_software_fallback=getattr(args, "disable_software_fallback", False))
+        finally:
+            if pipe["pool"] is not None:
+                pipe["pool"].shutdown(wait=True)
         return dest
 
     def _convert_sharp(self, index, settings, input_path, output_dir):

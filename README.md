@@ -233,7 +233,12 @@ Thanks to **[ComfyUI-SHARP-VR-Video](https://github.com/jerg-git/ComfyUI-SHARP-V
   scene's depth range is smoothed between frames (**Smooth depth between frames**) to keep the 3D steady.
 - **Video takes time:** every frame is a full SHARP prediction plus two renders. Use the preset
   **★ Experimental · SHARP 3D scene image (Odyssey)** (Half SBS, 1080p output, SHARP render 720p, 30 fps, FP16, GPU
-  encoder) for a usable speed, and try **Conversion preview** on a clip first. Some flicker can remain, since SHARP looks at each frame on its own.
+  encoder) for a usable speed, and try **Conversion preview** on a clip first. On NVIDIA GPUs SHARP already predicts
+  the next frame while the current one is being rendered, so the two overlap.
+- **Steady fine detail** (under SHARP render, videos, on by default): SHARP rebuilds every frame on its own, so small
+  details can shimmer. This lines up the previous frame with optical flow and steadies the fine detail wherever it
+  matches; moving objects, occlusions and scene cuts are left alone, and it calibrates itself on each shot. Turn it off
+  for a little more speed.
 - **SHARP render** (under Method, videos): how big the eyes are rendered before the frame is scaled to your
   Processing size — **Fast — 720p** (the default: a usable speed, and SHARP's own detail is about 768 pixels),
   **Balanced — 1080p** (a little sharper, about twice as slow) or **Full — processing size**. Each eye is rendered straight at its final size (half width for
@@ -241,6 +246,8 @@ Thanks to **[ComfyUI-SHARP-VR-Video](https://github.com/jerg-git/ComfyUI-SHARP-V
 - **No compiling:** SHARP's own renderer needs gsplat, which has to compile CUDA code on your PC. Stereo3D Studio
   renders the splats with its own PyTorch renderer instead, so it just works. It draws each frame in strips, so its
   memory stays small and fixed and never overflows the graphics card.
+- **Keep the PC awake while converting** (GPU tab, on by default) stops Windows from sleeping during long renders
+  — for every method, not just SHARP. The screen can still turn off.
 - **Download:** Models → **Apple SHARP — 3D scene method** → accept the license → Download (2.7 GB from Apple).
 
 > **License:** SHARP's weights are under the **Apple Machine Learning Research Model License — research use only,
