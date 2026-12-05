@@ -17,6 +17,11 @@ Stereo3D Studio is a desktop app built on [iw3](https://github.com/nagadomi/nuni
 2D-to-stereo engine. It estimates depth with modern AI depth models, builds a second eye for every frame, and encodes
 the result as side-by-side (SBS) 3D video — with a queue, presets, live preview and a one-click Windows installer.
 
+**New in 1.4.3 — Auto-convert dropped videos, and your settings are always kept:** tick **Auto-convert dropped
+videos** (next to **+ Files**) and videos you drag into the queue start converting straight away with the current
+settings. Your last-used settings — including the preset you last chose — are saved as you work and restored at
+start, and updates never touch them.
+
 **New in 1.4.2 — steadier, faster SHARP video and an Update option in setup:** SHARP's fine detail is steadied
 between frames (about a third less flicker), SHARP predicts the next frame while the current one renders, a
 **Keep the PC awake while converting** toggle, and the setup wizard now offers **Update** (quick, keeps models,
@@ -51,7 +56,13 @@ A collection of clips converted to 3D with Stereo3D Studio.<br>
 
 - **Drag & drop queue** for videos, images and whole folders, with thumbnails; finished items leave the queue.
   Optional **Auto-convert dropped videos** (next to **+ Files**, off by default): dropped videos start converting right away
-  with the current settings, or join the end of a conversion that's already running.
+  with the current settings, or join the end of a conversion that's already running. Only the dropped videos are
+  converted; other items waiting in the queue are left alone, and images and folders are just queued.
+- **Your last-used settings are always kept** — every option, the preset you last chose (shown again in the preset
+  menu) and the settings tab that was open. They're saved every few seconds when something changes and on close, so a
+  Windows shutdown or a crash doesn't lose them, with a backup copy. They live in `%APPDATA%\Stereo3DStudio`, outside
+  the install folder, so Update, Fresh install and Uninstall never touch them. Choosing a preset changes conversion
+  settings only — app options like Auto-convert, Keep awake and Live view stay as you set them.
 - **Odyssey 3D presets** — Half SBS output, Depth Anything V2 Large, MLBW + inpaint stereo, tuned for 16 GB GPUs.
 - **Every 3D format**: Half / Full SBS, top-bottom, VR180, cross-eyed, anaglyph, RGB + depth — see [3D output modes](#3d-output-modes).
 - **🆕 Setup wizard** — a standard Windows installer: no admin rights, Start-menu entry, uninstall from Windows
