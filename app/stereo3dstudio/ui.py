@@ -1,4 +1,5 @@
 """Stereo3D Studio main window (PySide6)."""
+import json
 import os
 import sys
 import threading
@@ -1307,9 +1308,31 @@ class MainWindow(QMainWindow):
         self._loading = False
 
         self._build()
-        self._apply(S.load_last())
-        self._refresh_presets()
+        last = S.load_last()
+        self._apply(last)
+        self._refresh_presets(select=last.get("preset"))           # the preset you used last, shown again
+        try:
+            self.tabs.setCurrentIndex(int(last.get("settings_tab", 0)))
+        except Exception:
+            pass
         self._update_buttons()
+        # Save the last-used settings often, not only on close (Windows shutdown or a crash can skip closeEvent).
+        self._saved_json = None
+        self._autosave = QTimer(self)
+        self._autosave.timeout.connect(self.save_settings)
+        self._autosave.start(5000)
+        QApplication.instance().aboutToQuit.connect(self.save_settings)
+
+    def save_settings(self):
+        """Write the last-used settings (only when something changed)."""
+        try:
+            s = self.collect()
+            blob = json.dumps(s, sort_keys=True, default=str)
+            if blob != self._saved_json:
+                S.save_last(s)
+                self._saved_json = blob
+        except Exception:
+            pass
 
     # ---------- layout
     def _build(self):
@@ -1633,6 +1656,7 @@ class MainWindow(QMainWindow):
         prs.addWidget(b_del)
         rl.addLayout(prs)
         tabs = QTabWidget()
+        self.tabs = tabs
         tabs.addTab(self._tab_3d(), "3D")
         tabs.addTab(self._tab_video(), "Video")
         tabs.addTab(self._tab_output(), "Files")
@@ -2105,6 +2129,8 @@ class MainWindow(QMainWindow):
             "image_output": self.cb_imgout.currentData(),
             "auto_image_preset": self.ck_auto_img.isChecked(),
             "auto_convert_drop": self.ck_auto_drop.isChecked(),
+            "preset": self.cb_preset.currentData() if hasattr(self, "cb_preset") else None,
+            "settings_tab": self.tabs.currentIndex() if hasattr(self, "tabs") else 0,
             "resume": False,
             "metadata_in_name": self.ck_meta.isChecked(),
             "open_when_done": self.ck_open_done.isChecked(),
@@ -2253,7 +2279,10 @@ class MainWindow(QMainWindow):
             s["output_dir"] = self.ed_out.text().strip()
             s.update(self._title_settings())          # presets never change the title
             s["reel_moments"] = self.timeline.get_moments()   # ... or your moments
-            s["auto_image_preset"] = self.ck_auto_img.isChecked()
+            cur = self.collect()
+            for k in S.APP_OPTIONS:                   # ... or app options like Auto-convert and Keep awake
+                if k in cur:
+                    s[k] = cur[k]
             self._apply(s)
             self.append_log(f"Preset loaded: {name}")
         except Exception as e:
@@ -2883,5 +2912,6 @@ class MainWindow(QMainWindow):
                 return
             self.converter.stop()
             self.converter.thread.join(timeout=10)
-        S.save_last(self.collect())
+        self._saved_json = None
+        self.save_settings()
         e.accept()

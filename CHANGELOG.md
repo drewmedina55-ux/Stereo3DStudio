@@ -5,6 +5,13 @@
 - **Auto-convert dropped videos** (checkbox next to **+ Files**, off by default): videos dragged into the queue start converting right
   away with the current settings. If a conversion is already running, they join the end of it. Only the dropped
   videos are converted — other items waiting in the queue are left alone.
+- **Your last-used settings are always kept.** They're saved every few seconds when something changes and on close
+  (so a Windows shutdown or a crash doesn't lose them), written safely with a backup copy, and restored at start —
+  including **Auto-convert dropped videos**, the **preset you last chose** (shown again in the menu) and the settings
+  tab that was open. They live in `%APPDATA%\Stereo3DStudio`, outside the install folder, so Update, Fresh install and
+  the setup wizard's Uninstall never touch them.
+- Choosing a preset no longer switches app options back to their defaults (Auto-convert, Keep awake, Live view,
+  Open when done, the Lotus image preset switch, sub-folders, settings in file names).
 
 ## 1.4.2
 

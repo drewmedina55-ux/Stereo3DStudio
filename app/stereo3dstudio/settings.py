@@ -1,6 +1,7 @@
 """Settings model, defaults, presets and persistence."""
 import json
 import os
+import shutil
 from copy import deepcopy
 
 # Output layouts shown to the user -> iw3 flags
@@ -143,6 +144,8 @@ DEFAULTS = {
     "sharp_pipeline": True,         # SHARP on video: predict the next frame while rendering this one (GPU)
     "keep_awake": True,             # keep the PC from sleeping while converting
     "auto_convert_drop": False,     # videos dropped into the queue start converting right away
+    "preset": None,                 # the preset last chosen in the menu (shown again at start)
+    "settings_tab": 0,              # the settings tab that was open
     "sharp_render": 720,            # SHARP on video: render the eyes at most this tall (0 = processing size)
     "max_workers": 0,
     "cuda_stream": False,
@@ -219,10 +222,15 @@ def _merged(values):
 
 
 def load_last():
-    try:
-        with open(os.path.join(config_dir(), "last_settings.json"), encoding="utf-8") as f:
-            data = json.load(f)
-    except Exception:
+    data = None
+    for name in ("last_settings.json", "last_settings.backup.json"):      # fall back to the backup if broken
+        try:
+            with open(os.path.join(config_dir(), name), encoding="utf-8") as f:
+                data = json.load(f)
+            break
+        except Exception:
+            continue
+    if data is None:
         return deepcopy(DEFAULTS)
     if not isinstance(data, dict):
         return deepcopy(DEFAULTS)
@@ -242,11 +250,30 @@ def load_last():
     return _merged(data)
 
 
+# App options that belong to you, not to a look: choosing a preset never changes them.
+APP_OPTIONS = ("auto_convert_drop", "keep_awake", "live_view", "auto_image_preset", "open_when_done",
+               "recursive", "metadata_in_name", "settings_tab")
+
+
 def save_last(values):
+    """Last-used settings live in %APPDATA%\\Stereo3DStudio (outside the install folder), so installing, updating,
+    repairing or uninstalling never touches them. Written to a temporary file first, so a crash or power cut in the
+    middle can't leave a broken file; the previous file is kept as a backup."""
     values = dict(values, settings_version=SETTINGS_VERSION)
+    d = config_dir()
+    dest = os.path.join(d, "last_settings.json")
+    tmp = dest + ".tmp"
     try:
-        with open(os.path.join(config_dir(), "last_settings.json"), "w", encoding="utf-8") as f:
+        with open(tmp, "w", encoding="utf-8") as f:
             json.dump(values, f, indent=2)
+            f.flush()
+            os.fsync(f.fileno())
+        if os.path.exists(dest):
+            try:
+                shutil.copyfile(dest, os.path.join(d, "last_settings.backup.json"))
+            except Exception:
+                pass
+        os.replace(tmp, dest)
     except Exception:
         pass
 
@@ -265,7 +292,7 @@ def load_preset(name):
 
 def save_preset(name, values):
     safe = "".join(c for c in name if c not in '<>:"/\\|?*').strip() or "Preset"
-    data = {k: v for k, v in values.items() if k not in ("output_dir",)}
+    data = {k: v for k, v in values.items() if k not in ("output_dir", "preset", "settings_tab")}
     with open(os.path.join(config_dir(), "presets", safe + ".json"), "w", encoding="utf-8") as f:
         json.dump(data, f, indent=2)
     return safe
