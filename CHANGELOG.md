@@ -2,7 +2,7 @@
 
 ## 1.4.5
 
-- **Odyssey 3D · Film/TV** preset: screen plane 0.47 (was 0.55) — less ghosting — and 3D strength 2.96 (was 2.83).
+- **Odyssey 3D · Film/TV** preset: screen plane 0.45 (was 0.55) — less ghosting — and 3D strength 2.96 (was 2.83).
 
 ## 1.4.4
 
