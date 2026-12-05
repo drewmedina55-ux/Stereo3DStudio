@@ -17,6 +17,11 @@ Stereo3D Studio is a desktop app built on [iw3](https://github.com/nagadomi/nuni
 2D-to-stereo engine. It estimates depth with modern AI depth models, builds a second eye for every frame, and encodes
 the result as side-by-side (SBS) 3D video — with a queue, presets, live preview and a one-click Windows installer.
 
+**New in 1.4.4 — a Film/TV preset and a much better Moments timeline:** a new **Odyssey 3D · Film/TV** preset
+and an updated Max quality preset (depth resolution 644); a 2D view of the video for scrubbing; moments you can
+snap to the exact frame, slide by a handle, select and delete, undo / redo and zoom into; a Preview slider that
+always lines up with the timeline; and a compact Preview frame window. See [Moments preview](#-moments-preview--ab-testing).
+
 **New in 1.4.3 — Auto-convert dropped videos, and your settings are always kept:** tick **Auto-convert dropped
 videos** (next to **+ Files**) and videos you drag into the queue start converting straight away with the current
 settings. Your last-used settings — including the preset you last chose — are saved as you work and restored at
@@ -86,7 +91,10 @@ A collection of clips converted to 3D with Stereo3D Studio.<br>
 - **GPU everywhere**: CUDA depth + stereo, NVENC encoding, NVDEC decoding, FP16; recovers automatically
   from out-of-memory errors.
 - **🆕 Moments preview** — put your own moments on a filmstrip timeline and convert just those, for repeatable
-  A/B tests of models and settings. See [Moments preview](#-moments-preview--ab-testing).
+  A/B tests of models and settings. Frame-exact: a zoomable timeline, moments that snap to the playhead, undo /
+  redo, and a 2D scrub view of the video. See [Moments preview](#-moments-preview--ab-testing).
+- **Preview frame** — render one frame at the playhead and look at it side-by-side, as anaglyph, wiggle or one eye,
+  in a compact window that stays open while you try other settings.
 - **Live view** — a small window that shows a converted frame every N frames while encoding
   (parallel, cross-eyed or raw) so you can judge the 3D by free-viewing. Pin it to the main window or let it float.
 - **Titles** — text that fades in, holds and fades out at the start or end of a video, with font, colour,
@@ -186,27 +194,30 @@ pick the scenes once, and every test uses exactly the same frames.
    of the video at the playhead appears under the queue — move the **Preview** slider to look through the video.
 2. Place your moments — the shots that matter for judging 3D: faces, fine detail like hair or foliage, fast
    action, dark scenes, wide landscapes.
-   - **Double-click** the strip (or click **+ Add moment**) to add a moment at that point, as long as the
-     "s moments" value.
-   - Moments are **dark green** boxes at their true length, with small arrows on both ends and a **numbered
-     handle** underneath. **Drag the handle** to slide a moment (only the handle slides it), **drag an arrow** to
-     change its length (the other end stays put), **right-click** (or double-click) it to type its length in
-     seconds in a pop-up. **Click** a
-     moment to select it (bright outline) and press **Delete** (next to Clear, or the Delete key) to remove it. A short moment on a long film gets its arrows just outside it, so it's still
-     easy to grab.
-   - **↶ / ↷** (or Ctrl+Z / Ctrl+Y) undo and redo every change to your moments.
-   - **Zoom − / + / Reset** zooms the timeline around the white line for picking exact frames — the filmstrip
-     shows the exact frames of the zoomed range, the ruler gets finer, the mouse wheel or a **middle-mouse drag**
-     scrolls a zoomed timeline and Ctrl + wheel zooms. A zoomed view follows the white line as you move the Preview
-     slider.
-   - The **Preview slider's knob always sits exactly above the white line** — whole video or zoomed in. Arrow keys
-     step one frame (Shift: one second, Page Up / Down: ten seconds) and the time shows to the hundredth.
-   - **Snap to the white line:** the white playhead is moved only with the **Preview** slider (clicking the
-     timeline never moves it). Find a good start with the slider, drag a moment's left arrow near the line and it
-     snaps exactly to it (the line lights up green); then slide on to a good end and snap the right arrow the same
-     way. Moving a whole moment snaps its start or end too.
-   - **Preview frame** renders exactly the frame at the playhead in a compact preview window that you can resize
-     down small and that stays open — press Preview frame again to update it.
+   - **Add:** double-click the strip, or click **+ Add moment** to add one at the white line, as long as the
+     "s moments" value. A new moment starts selected.
+   - **Find the exact frame:** the white line (playhead) moves only with the **Preview** slider — clicking the
+     timeline never moves it — and the slider's knob always sits exactly above the line. Drag the knob, or click
+     it and use the arrow keys to step one frame (Shift: one second, Page Up / Down: ten seconds); the mouse wheel
+     steps frames too. The time under PREVIEW shows hundredths of a second, and the 2D view under the queue shows
+     the frame.
+   - **Zoom:** **− / + / Reset** zooms the timeline around the white line, down to a 2-second view. The filmstrip
+     shows the exact frames of the zoomed range and the ruler shows hundredths. Scroll a zoomed timeline with the
+     mouse wheel or a **middle-mouse drag**; Ctrl + wheel zooms. A zoomed view follows the white line.
+   - **Set start and end — they snap:** drag a moment's **left arrow** near the white line and it snaps exactly to
+     it (the line turns green). Move the slider on to a good end and snap the **right arrow** the same way. The
+     other end never moves while you resize.
+   - **Slide:** drag the **numbered handle** under a moment to slide it (it snaps to the line too). Only the
+     handle slides a moment, so resizing can't move it by accident.
+   - **Type a length:** **right-click** (or double-click) a moment to type its length in seconds.
+   - **Delete:** click a moment (or its handle) to select it — it gets a bright outline — and press **Delete**
+     next to Clear, or the Delete key.
+   - **Undo / Redo:** **↶ / ↷** next to + Add moment, or Ctrl+Z / Ctrl+Y, for every change to your moments.
+   - Moments are **dark green** boxes at their true length. A short moment on a long film gets its arrows just
+     outside it, so it's still easy to grab.
+   - **Preview frame** renders exactly the frame at the white line in a compact window (it opens small at the
+     picture's shape, can be resized down to about 180 × 155 and stays open — press Preview frame again to update
+     it).
 3. Click **Moments preview**. Only those moments are cut out (with their sound), joined and converted.
 4. Change the depth model, 3D strength, stereo method or anything else, and click **Moments preview** again.
 
