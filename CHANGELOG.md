@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.4.5
+
+- **Odyssey 3D · Film/TV** preset: screen plane 0.47 (was 0.55) — less ghosting.
+
 ## 1.4.4
 
 - **New preset: Odyssey 3D · Film/TV** — for movies and shows: Half SBS, Depth Anything V2 Large, depth resolution

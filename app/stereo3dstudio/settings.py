@@ -184,7 +184,7 @@ BUILTIN_PRESETS = {
                                                       "preserve_screen_border": True, "depth_aa": True, "tta": False,
                                                       "batch_size": 2, "crf": 18, "enc_preset": "p6"},
     "Odyssey 3D · Film/TV": {"layout": "Half SBS (Odyssey 3D / 3D TVs)", "depth_model": "Any_V2_L",
-                             "resolution": 644, "divergence": 2.83, "convergence": 0.55, "foreground_scale": 0.3,
+                             "resolution": 644, "divergence": 2.83, "convergence": 0.47, "foreground_scale": 0.3,
                              "edge_dilation": 2, "ipd_offset": 0.0, "method": "mlbw_l2_inpaint",
                              "synthetic_view": "both", "preserve_screen_border": True, "depth_aa": True,
                              "tta": False},
