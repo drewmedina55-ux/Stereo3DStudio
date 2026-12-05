@@ -13,6 +13,13 @@
   short moment on a long film gets its arrow handles just outside it, so it's still easy to grab, move and resize.
   Resizing keeps the other end exactly where it was (no sliding), down to a quarter of a second. Double-click a
   moment to type its length in seconds.
+- **Moments slide only by their handle:** a numbered handle under each moment slides it; dragging inside a moment
+  does nothing, so resizing can't accidentally move it.
+- **Undo / Redo** (↶ ↷ next to + Add moment, or Ctrl+Z / Ctrl+Y) for every change to your moments: add, slide,
+  resize, type a length, remove, clear.
+- **Zoom the moments timeline** (− / + / Reset): zooms around the white line down to a 2-second view for picking
+  exact frames; the filmstrip reloads with the exact frames of the zoomed range and the ruler shows hundredths of a
+  second. The mouse wheel scrolls a zoomed timeline, Ctrl + wheel zooms, and the view follows the white line.
 - **Snap moments to the playhead:** the white line is moved only with the Preview slider (clicking the timeline no
   longer moves it). Drag a moment's arrow near the line and that end snaps exactly to it — the line turns green while
   snapped — so you can set a start, slide on, and set an end. Moving a moment snaps its start or end too. The Preview

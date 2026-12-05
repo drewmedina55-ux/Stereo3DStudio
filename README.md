@@ -188,10 +188,15 @@ pick the scenes once, and every test uses exactly the same frames.
    action, dark scenes, wide landscapes.
    - **Double-click** the strip (or click **+ Add moment**) to add a moment at that point, as long as the
      "s moments" value.
-   - Moments are **dark green** boxes at their true length, with small arrows on both ends. **Drag** a moment to
-     move it, **drag an arrow** to change its length (the other end stays put), **double-click** it to type its
-     length in seconds, **right-click** it to remove it. A short moment on a long film gets its arrow handles just
-     outside it, so it's still easy to grab.
+   - Moments are **dark green** boxes at their true length, with small arrows on both ends and a **numbered
+     handle** underneath. **Drag the handle** to slide a moment (only the handle slides it), **drag an arrow** to
+     change its length (the other end stays put), **double-click** it to type its length in seconds,
+     **right-click** it to remove it. A short moment on a long film gets its arrows just outside it, so it's still
+     easy to grab.
+   - **↶ / ↷** (or Ctrl+Z / Ctrl+Y) undo and redo every change to your moments.
+   - **Zoom − / + / Reset** zooms the timeline around the white line for picking exact frames — the filmstrip
+     shows the exact frames of the zoomed range, the ruler gets finer, the mouse wheel scrolls a zoomed timeline
+     and Ctrl + wheel zooms. A zoomed view follows the white line as you move the Preview slider.
    - **Snap to the white line:** the white playhead is moved only with the **Preview** slider (clicking the
      timeline never moves it). Find a good start with the slider, drag a moment's left arrow near the line and it
      snaps exactly to it (the line lights up green); then slide on to a good end and snap the right arrow the same

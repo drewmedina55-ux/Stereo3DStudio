@@ -327,26 +327,34 @@ def _fmt_t(t):
 class MomentTimeline(QWidget):
     """Filmstrip timeline of the selected video with your own preview moments on it.
 
-    The white playhead is moved only with the Preview slider; clicking here never moves it. Double-click the strip
-    to add a moment · drag a moment to move it · drag its arrows to change its length · moment ends snap to the
-    playhead · double-click a moment to type its length · right-click a moment to remove it.
+    The white playhead is moved only with the Preview slider; clicking here never moves it.
+    · double-click the strip to add a moment
+    · drag a moment's numbered handle (under the strip) to slide it — only the handle slides a moment
+    · drag its arrows to change its length; ends snap to the white playhead
+    · double-click a moment or its handle to type its length · right-click it to remove it
+    · Undo / Redo every change.
     The moments are shared by every clip in the queue, so the same moments can be converted again with
     another model or other settings for a fair A/B comparison."""
     changed = Signal()                      # moments edited
+    zoom_changed = Signal(bool)             # zoomed in?
     playhead_moved = Signal(float)          # seconds
+    history_changed = Signal(bool, bool)    # can undo, can redo
     _thumbs_ready = Signal(int, object)     # generation, [QImage]
 
-    STRIP_H, RULER_H, EDGE = 54, 18, 9
+    STRIP_H, TAB_H, RULER_H, EDGE = 54, 18, 18, 9
     SMALL_W = 30                            # narrower than this: the resize arrows sit outside the box
     HANDLE = 13                             # width of an outside arrow handle
-    PAD = 6                                 # extra grab room around a small moment's body
+    PAD = 6                                 # gap between a small moment and its outside arrows
+    TAB_W = 26                              # width of the slide handle under a moment
     MIN_LEN = 0.25                          # seconds
     SNAP = 10                               # moment ends snap to the playhead within this many pixels
+    HISTORY = 100
+    MIN_SPAN = 2.0                          # most zoomed-in view, seconds
     GREEN, GREEN_FILL = "#1e8a46", (22, 110, 56, 135)
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setMinimumHeight(self.STRIP_H + self.RULER_H + 6)
+        self.setMinimumHeight(self.STRIP_H + self.TAB_H + self.RULER_H + 6)
         self.setMouseTracking(True)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.duration = 0.0
@@ -356,21 +364,39 @@ class MomentTimeline(QWidget):
         self.thumbs = []
         self._gen = 0
         self._drag = None                   # (mode, index, grab offset seconds, start, length)
+        self._before = None                 # moments when a drag started (for undo)
         self._snapped = False
+        self._undo, self._redo = [], []
+        self.view = (0.0, 0.0)              # the part of the video shown (zoom)
+        self._path = None
+        self.thumbs_range = (0.0, 0.0)
+        self._thumb_timer = QTimer(self)
+        self._thumb_timer.setSingleShot(True)
+        self._thumb_timer.timeout.connect(self._load_view_thumbs)
         self._thumbs_ready.connect(self._on_thumbs)
 
     # ----- data
     def set_video(self, video_path, duration):
         self.duration = max(0.0, float(duration or 0))
         self.playhead = min(self.playhead, self.duration)
+        self.view = (0.0, self.duration)
+        self._path = video_path
         self.thumbs = []
-        self._gen += 1
-        if video_path and self.duration > 0:
-            gen, n = self._gen, 14
-            threading.Thread(target=self._load_thumbs, args=(gen, video_path, n), daemon=True).start()
+        self._load_view_thumbs()
+        self.zoom_changed.emit(False)
         self.update()
 
-    def _load_thumbs(self, gen, video_path, n):
+    def _load_view_thumbs(self):
+        """Filmstrip pictures for the part of the video in view (all of it, or the zoomed-in range)."""
+        self._gen += 1
+        if self._path and self.duration > 0:
+            gen, n = self._gen, 14
+            t0, t1 = self.view
+            threading.Thread(target=self._load_thumbs, args=(gen, self._path, n, t0, t1), daemon=True).start()
+
+    def _load_thumbs(self, gen, video_path, n, t0=0.0, t1=None):
+        t1 = self.duration if t1 is None else t1
+        exact = (t1 - t0) < 120                 # zoomed in: decode the exact frames, not just keyframes
         imgs = []
         try:
             import av
@@ -380,10 +406,12 @@ class MomentTimeline(QWidget):
                 for i in range(n):
                     if gen != self._gen:
                         return
-                    t = self.duration * (i + 0.5) / n
+                    t = t0 + (t1 - t0) * (i + 0.5) / n
                     try:
                         c.seek(int(t / st.time_base), stream=st, backward=True, any_frame=False)
-                        for fr in c.decode(st):
+                        for k, fr in enumerate(c.decode(st)):
+                            if exact and fr.time is not None and fr.time < t - 0.02 and k < 400:
+                                continue
                             im = fr.to_image()
                             im.thumbnail((160, 90))
                             data = im.convert("RGB").tobytes()
@@ -394,15 +422,64 @@ class MomentTimeline(QWidget):
                         imgs.append(None)
         except Exception:
             pass
-        self._thumbs_ready.emit(gen, imgs)
+        self._thumbs_ready.emit(gen, (imgs, t0, t1))
 
-    def _on_thumbs(self, gen, imgs):
+    def _on_thumbs(self, gen, data):
         if gen == self._gen:
+            imgs, t0, t1 = data
             self.thumbs = [QPixmap.fromImage(i) if i is not None else None for i in imgs]
+            self.thumbs_range = (t0, t1)
             self.update()
+
+    # ----- zoom: for picking exact frames
+    def zoomed(self):
+        return self.duration > 0 and (self.view[1] - self.view[0]) < self.duration - 1e-6
+
+    def _set_view(self, t0, span):
+        span = max(min(span, self.duration), min(self.MIN_SPAN, self.duration))
+        t0 = max(0.0, min(t0, self.duration - span))
+        old = self.view
+        self.view = (t0, t0 + span)
+        if self.view != old:
+            self._thumb_timer.start(250)                 # new pictures once the view settles
+            self.zoom_changed.emit(self.zoomed())
+            self.update()
+
+    def zoom(self, factor, at=None):
+        """factor < 1 zooms in, > 1 out, keeping `at` (default: the playhead if in view) at the same place."""
+        if self.duration <= 0:
+            return
+        v0, v1 = self.view
+        if at is None:
+            at = self.playhead if v0 <= self.playhead <= v1 else (v0 + v1) / 2
+        span = (v1 - v0) * factor
+        frac = (at - v0) / max(1e-9, v1 - v0)
+        self._set_view(at - frac * span, span)
+
+    def zoom_in(self):
+        self.zoom(0.5)
+
+    def zoom_out(self):
+        self.zoom(2.0)
+
+    def zoom_reset(self):
+        self._set_view(0.0, self.duration)
+
+    def wheelEvent(self, e):
+        d = e.angleDelta().y() or e.angleDelta().x()
+        if not d or self.duration <= 0:
+            return
+        if e.modifiers() & Qt.ControlModifier:           # Ctrl + wheel: zoom at the mouse
+            self.zoom(0.8 if d > 0 else 1.25, at=self._t(e.position().x()))
+        elif self.zoomed():                              # wheel: pan the zoomed view
+            v0, v1 = self.view
+            self._set_view(v0 - (v1 - v0) * 0.1 * (d / 120), v1 - v0)
+        e.accept()
 
     def set_moments(self, moments):
         self.moments = [[float(a), float(b)] for a, b in (moments or [])]
+        self._undo, self._redo = [], []
+        self._history()
         self.update()
 
     def get_moments(self):
@@ -410,24 +487,59 @@ class MomentTimeline(QWidget):
 
     def set_playhead(self, t, emit=False):
         self.playhead = max(0.0, min(float(t), self.duration))
+        v0, v1 = self.view
+        if self.zoomed() and not (v0 <= self.playhead <= v1):   # keep the playhead in a zoomed view
+            self._set_view(self.playhead - (v1 - v0) / 2, v1 - v0)
         self.update()
         if emit:
             self.playhead_moved.emit(self.playhead)
 
+    # ----- undo / redo
+    def _copy(self):
+        return [list(m) for m in self.moments]
+
+    def _history(self):
+        self.history_changed.emit(bool(self._undo), bool(self._redo))
+
+    def _push(self, before):
+        """Record `before` as an undo step (called just before / after a change)."""
+        self._undo = (self._undo + [before])[-self.HISTORY:]
+        self._redo = []
+        self._history()
+
+    def _edited(self):
+        self.changed.emit()
+        self.update()
+
+    def undo(self):
+        if self._undo:
+            self._redo.append(self._copy())
+            self.moments = self._undo.pop()
+            self._history()
+            self._edited()
+
+    def redo(self):
+        if self._redo:
+            self._undo.append(self._copy())
+            self.moments = self._redo.pop()
+            self._history()
+            self._edited()
+
     def add_moment(self, at=None, length=None):
         if self.duration <= 0:
             return
+        self._push(self._copy())
         length = float(length or self.default_len)
         start = self.playhead if at is None else at
         start = max(0.0, min(start, max(0.0, self.duration - length)))
         self.moments.append([start, min(length, self.duration)])
-        self.changed.emit()
-        self.update()
+        self._edited()
 
     def clear_moments(self):
+        if self.moments:
+            self._push(self._copy())
         self.moments = []
-        self.changed.emit()
-        self.update()
+        self._edited()
 
     # ----- geometry
     def _strip(self):
@@ -435,11 +547,13 @@ class MomentTimeline(QWidget):
 
     def _x(self, t):
         r = self._strip()
-        return r.left() + r.width() * (t / self.duration if self.duration else 0)
+        v0, v1 = self.view
+        return r.left() + r.width() * ((t - v0) / (v1 - v0) if v1 > v0 else 0)
 
     def _t(self, x):
         r = self._strip()
-        return max(0.0, min(self.duration, (x - r.left()) / max(1.0, r.width()) * self.duration))
+        v0, v1 = self.view
+        return max(0.0, min(self.duration, v0 + (x - r.left()) / max(1.0, r.width()) * (v1 - v0)))
 
     def _box(self, i):
         """On-screen (x0, x1) of moment i: exactly its span (at least 3 px so it's always visible)."""
@@ -448,8 +562,8 @@ class MomentTimeline(QWidget):
         return x0, max(x1, x0 + 3)
 
     def _zones(self, i):
-        """Grab zones of moment i: (left handle, body, right handle) as (x_from, x_to). A small moment gets its
-        arrow handles outside the box, so it can still be grabbed, moved and resized easily."""
+        """Resize zones of moment i in the strip: (left arrow, body, right arrow) as (x_from, x_to). A small moment
+        gets its arrows outside the box, so it can still be resized easily."""
         x0, x1 = self._box(i)
         if x1 - x0 < self.SMALL_W:
             p, h = self.PAD, self.HANDLE
@@ -457,21 +571,38 @@ class MomentTimeline(QWidget):
         e = self.EDGE
         return (x0 - 4, x0 + e), (x0 + e, x1 - e), (x1 - e, x1 + 4)
 
-    def _hit(self, x):
-        """(mode, index) under x: 'left'/'right' handle or 'move' body, newest moment first."""
+    def _tab(self, i):
+        """The slide handle of moment i: a numbered tab hanging under the strip."""
+        x0, x1 = self._box(i)
+        r = self._strip()
+        v0, v1 = max(x0, r.left()), min(x1, r.right())          # zoomed in: centre on the part in view
+        cx = (v0 + v1) / 2 if v1 > v0 else (x0 + x1) / 2
+        cx = max(r.left() + self.TAB_W / 2, min(cx, r.right() - self.TAB_W / 2)) if v1 > v0 else cx
+        return QRectF(cx - self.TAB_W / 2, r.bottom() + 1, self.TAB_W, self.TAB_H - 3)
+
+    def _hit(self, x, y=None):
+        """(mode, index) under the mouse, newest moment first: 'slide' on a handle under the strip, 'left'/'right' on
+        an arrow, 'body' inside a moment (nothing happens there - it doesn't slide)."""
+        r = self._strip()
+        in_tabs = y is not None and y > r.bottom()
         for i in range(len(self.moments) - 1, -1, -1):
+            if in_tabs:
+                tb = self._tab(i)
+                if tb.left() - 2 <= x <= tb.right() + 2:
+                    return "slide", i
+                continue
             (l0, l1), (b0, b1), (r0, r1) = self._zones(i)
-            if b0 <= x <= b1:
-                return "move", i
             if l0 <= x <= l1:
                 return "left", i
             if r0 <= x <= r1:
                 return "right", i
+            if b0 <= x <= b1:
+                return "body", i
         return None, -1
 
     # ----- painting
     def paintEvent(self, _e):
-        from PySide6.QtGui import QPainter, QPen, QBrush
+        from PySide6.QtGui import QPainter, QPen, QBrush, QPolygonF
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         r = self._strip()
@@ -490,8 +621,10 @@ class MomentTimeline(QWidget):
             clip.addRoundedRect(r, 8, 8)
             p.setClipPath(clip)
             n = len(self.thumbs)
+            tt0, tt1 = self.thumbs_range
             for i, pm in enumerate(self.thumbs):
-                cell = QRectF(r.left() + r.width() * i / n, r.top(), r.width() / n + 1, r.height())
+                ca, cb = self._x(tt0 + (tt1 - tt0) * i / n), self._x(tt0 + (tt1 - tt0) * (i + 1) / n)
+                cell = QRectF(ca, r.top(), cb - ca + 1, r.height())
                 if pm is not None and not pm.isNull():
                     sc = max(cell.width() / pm.width(), cell.height() / pm.height())
                     w, h = pm.width() * sc, pm.height() * sc
@@ -499,8 +632,13 @@ class MomentTimeline(QWidget):
                                  QRectF(pm.rect()))
             p.fillRect(r, QColor(0, 0, 0, 90))
             p.restore()
-        # moments: dark green boxes with outward arrows on both ends (drag an end to resize)
-        from PySide6.QtGui import QPolygonF
+        f = p.font()
+        f.setPointSizeF(8.5)
+        f.setBold(True)
+        p.setFont(f)
+        # moments: dark green boxes, outward arrows to resize, a numbered handle underneath to slide
+        p.save()
+        p.setClipRect(QRectF(r.left(), 0, r.width(), self.height()))
         for i, (a, b) in enumerate(self.moments):
             x0, x1 = self._box(i)
             box = QRectF(x0, r.top() + 2, x1 - x0, r.height() - 4)
@@ -509,7 +647,7 @@ class MomentTimeline(QWidget):
             p.setBrush(QColor(*self.GREEN_FILL))
             p.drawRoundedRect(box, 3, 3)
             cy, s = box.center().y(), 5.0
-            if small:                                    # handles just outside a small box
+            if small:                                    # arrows just outside a small box
                 p.setPen(Qt.NoPen)
                 p.setBrush(QColor(*self.GREEN_FILL[:3], 200))
                 pd, h = self.PAD, self.HANDLE
@@ -522,64 +660,71 @@ class MomentTimeline(QWidget):
             p.setBrush(QColor("#ffffff"))                # arrow tips, pointing outward
             p.drawPolygon(QPolygonF([QPointF(lx, cy), QPointF(lx + s, cy - s), QPointF(lx + s, cy + s)]))
             p.drawPolygon(QPolygonF([QPointF(rx, cy), QPointF(rx - s, cy - s), QPointF(rx - s, cy + s)]))
+            # slide handle: a numbered tab under the strip, joined to the moment
+            tb = self._tab(i)
+            p.setPen(QPen(QColor(self.GREEN), 2))
+            p.drawLine(QPointF(tb.center().x(), r.bottom() - 2), QPointF(tb.center().x(), tb.top() + 1))
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(self.GREEN))
+            p.drawRoundedRect(tb, 4, 4)
             p.setPen(QColor("#ffffff"))
-            f = p.font()
-            f.setPointSizeF(8.5)
-            f.setBold(True)
-            p.setFont(f)
-            tag = QRectF(box.center().x() - 12, box.top() + 1, 24, 14)
-            p.drawText(tag, Qt.AlignHCenter | Qt.AlignTop, str(i + 1))
+            p.drawText(tb, Qt.AlignCenter, str(i + 1))
+        p.restore()
         # playhead (green and thicker while a moment end is snapped to it)
         x = self._x(self.playhead)
-        p.setPen(QPen(QColor("#5ce68a"), 3) if self._snapped else QPen(QColor("#ffffff"), 2))
-        p.drawLine(int(x), int(r.top()), int(x), int(r.bottom()))
+        if r.left() - 1 <= x <= r.right() + 1:
+            p.setPen(QPen(QColor("#5ce68a"), 3) if self._snapped else QPen(QColor("#ffffff"), 2))
+            p.drawLine(int(x), int(r.top()), int(x), int(r.bottom()))
         # ruler
-        f = p.font()
         f.setPointSizeF(8)
         f.setBold(False)
         p.setFont(f)
         p.setPen(QColor(MUTED))
-        y = r.bottom() + 3
+        y = r.bottom() + self.TAB_H + 1
         ticks = 6
+        v0, v1 = self.view
         for k in range(ticks + 1):
-            t = self.duration * k / ticks
+            t = v0 + (v1 - v0) * k / ticks
             tx = self._x(t)
             al = Qt.AlignLeft if k == 0 else (Qt.AlignRight if k == ticks else Qt.AlignHCenter)
             box = QRectF(tx - 60 if k else tx, y, 120 if 0 < k < ticks else 60, self.RULER_H)
             if k == ticks:
                 box = QRectF(tx - 60, y, 60, self.RULER_H)
-            p.drawText(box, al | Qt.AlignVCenter, _fmt_t(t))
+            label = _fmt_t(t)
+            if v1 - v0 < 12:                             # zoomed in close: hundredths of a second
+                label = label[:-1] + f"{int(round(t * 100)) % 10}"
+            p.drawText(box, al | Qt.AlignVCenter, label)
 
     # ----- mouse
     def mousePressEvent(self, e):
         if self.duration <= 0:
             return
-        x = e.position().x()
-        mode, i = self._hit(x)
+        x, y = e.position().x(), e.position().y()
+        mode, i = self._hit(x, y)
         if e.button() == Qt.RightButton:
             if i >= 0:
+                self._push(self._copy())
                 del self.moments[i]
-                self.changed.emit()
-                self.update()
+                self._edited()
             return
-        if mode:
+        if mode in ("slide", "left", "right"):
             a, b = self.moments[i]
-            # remember where it was grabbed; working on a moment never moves the playhead
+            self._before = self._copy()
             self._drag = (mode, i, self._t(x) - a, a, b)
         else:
-            self._drag = None                            # the playhead is moved only with the Preview slider
+            self._drag = None          # clicking the strip or a moment's body does nothing; the playhead stays
 
     def mouseMoveEvent(self, e):
-        x = e.position().x()
+        x, y = e.position().x(), e.position().y()
         if self._drag is None:
-            mode, _ = self._hit(x)
+            mode, i = self._hit(x, y)
             self.setCursor(Qt.SizeHorCursor if mode in ("left", "right") else
-                           (Qt.OpenHandCursor if mode == "move" else Qt.PointingHandCursor))
-            if mode:
-                a, b = self.moments[_]
-                self.setToolTip(f"Moment {_ + 1}: {_fmt_t(a)} – {_fmt_t(a + b)}  ({b:.1f} s)\n"
-                                "Drag to move · drag an arrow to resize · double-click to type its length · "
-                                "right-click to remove")
+                           (Qt.OpenHandCursor if mode == "slide" else Qt.ArrowCursor))
+            if i >= 0:
+                a, b = self.moments[i]
+                self.setToolTip(f"Moment {i + 1}: {_fmt_t(a)} – {_fmt_t(a + b)}  ({b:.1f} s)\n"
+                                "Drag the numbered handle underneath to slide it · drag an arrow to resize (ends snap "
+                                "to the white line) · double-click to type its length · right-click to remove")
             else:
                 self.setToolTip("Double-click to add a moment here · move the white playhead with the Preview "
                                 "slider, then drag a moment's arrow to it — it snaps")
@@ -587,7 +732,8 @@ class MomentTimeline(QWidget):
         mode, i, off, a0, b0 = self._drag
         t = self._t(x)
         ph, near = self.playhead, (lambda tt: abs(self._x(tt) - self._x(self.playhead)) <= self.SNAP)
-        if mode == "move":
+        if mode == "slide":
+            self.setCursor(Qt.ClosedHandCursor)
             a = max(0.0, min(t - off, self.duration - b0))
             if near(a):                                  # snap the start, or else the end, to the playhead
                 a = ph
@@ -611,17 +757,21 @@ class MomentTimeline(QWidget):
 
     def mouseReleaseEvent(self, e):
         if self._drag:
+            if self._before is not None and self._before != self.moments:
+                self._push(self._before)
             self.changed.emit()
         self._drag = None
+        self._before = None
         self._snapped = False
         self.update()
 
     def mouseDoubleClickEvent(self, e):
         if self.duration <= 0:
             return
-        mode, i = self._hit(e.position().x())
+        mode, i = self._hit(e.position().x(), e.position().y())
         if mode is None:
-            self.add_moment(at=self._t(e.position().x()) - self.default_len / 2)
+            if e.position().y() <= self._strip().bottom():
+                self.add_moment(at=self._t(e.position().x()) - self.default_len / 2)
             return
         self._drag = None
         a, b = self.moments[i]
@@ -629,10 +779,10 @@ class MomentTimeline(QWidget):
         v, ok = QInputDialog.getDouble(self, f"Moment {i + 1}", f"Length of moment {i + 1} in seconds "
                                        f"(starts at {_fmt_t(a)}):", round(b, 1), self.MIN_LEN,
                                        max(self.MIN_LEN, self.duration - a), 1)
-        if ok:
+        if ok and abs(float(v) - b) > 1e-9:
+            self._push(self._copy())
             self.moments[i] = [a, float(v)]
-            self.changed.emit()
-            self.update()
+            self._edited()
 
 
 class ScrubView(QLabel):
@@ -1781,6 +1931,39 @@ class MainWindow(QMainWindow):
         self.btn_add_moment.setToolTip("Adds a moment at the playhead, as long as the “s moments” value above. "
                                        "Tip: double-click the timeline to add one right there.")
         self.btn_add_moment.clicked.connect(lambda: self.timeline.add_moment())
+        self.btn_undo_moment = QPushButton("↶")
+        self.btn_undo_moment.setToolTip("Undo the last change to your moments (Ctrl+Z)")
+        self.btn_redo_moment = QPushButton("↷")
+        self.btn_redo_moment.setToolTip("Redo (Ctrl+Y)")
+        for b_ in (self.btn_undo_moment, self.btn_redo_moment):
+            b_.setFixedWidth(40)
+            b_.setEnabled(False)
+        self.btn_undo_moment.clicked.connect(self.timeline.undo)
+        self.btn_redo_moment.clicked.connect(self.timeline.redo)
+        self.timeline.history_changed.connect(lambda u, r_: (self.btn_undo_moment.setEnabled(u),
+                                                             self.btn_redo_moment.setEnabled(r_)))
+        from PySide6.QtGui import QShortcut, QKeySequence
+        for seq, fn in ((QKeySequence.Undo, self.timeline.undo), (QKeySequence.Redo, self.timeline.redo),
+                        (QKeySequence("Ctrl+Y"), self.timeline.redo)):
+            sc_ = QShortcut(seq, self)
+            sc_.setContext(Qt.WindowShortcut)
+            sc_.activated.connect(lambda fn=fn: None if isinstance(QApplication.focusWidget(), (QLineEdit, QSpinBox))
+                                  else fn())
+        self.btn_zoom_out = QPushButton("−")
+        self.btn_zoom_out.setToolTip("Zoom out of the timeline")
+        self.btn_zoom_in = QPushButton("+")
+        self.btn_zoom_in.setToolTip("Zoom into the timeline around the white line, for picking exact frames "
+                                    "(Ctrl + mouse wheel also zooms; the wheel scrolls a zoomed timeline)")
+        self.btn_zoom_reset = QPushButton("Reset")
+        self.btn_zoom_reset.setToolTip("Show the whole video again")
+        for b_ in (self.btn_zoom_out, self.btn_zoom_in):
+            b_.setFixedWidth(40)
+        self.btn_zoom_in.clicked.connect(self.timeline.zoom_in)
+        self.btn_zoom_out.clicked.connect(self.timeline.zoom_out)
+        self.btn_zoom_reset.clicked.connect(self.timeline.zoom_reset)
+        self.timeline.zoom_changed.connect(lambda z: (self.btn_zoom_out.setEnabled(z), self.btn_zoom_reset.setEnabled(z)))
+        self.btn_zoom_out.setEnabled(False)
+        self.btn_zoom_reset.setEnabled(False)
         self.btn_clear_moments = QPushButton("Clear")
         self.btn_clear_moments.clicked.connect(self.timeline.clear_moments)
         self.ck_moments_all = QCheckBox("All videos in the queue")
@@ -1792,7 +1975,16 @@ class MainWindow(QMainWindow):
         mtools = QHBoxLayout()
         mtools.setContentsMargins(0, 0, 0, 0)
         mtools.addWidget(self.btn_add_moment)
+        mtools.addWidget(self.btn_undo_moment)
+        mtools.addWidget(self.btn_redo_moment)
         mtools.addWidget(self.btn_clear_moments)
+        mtools.addSpacing(10)
+        zl = QLabel("Zoom")
+        zl.setObjectName("muted")
+        mtools.addWidget(zl)
+        mtools.addWidget(self.btn_zoom_out)
+        mtools.addWidget(self.btn_zoom_in)
+        mtools.addWidget(self.btn_zoom_reset)
         mtools.addWidget(self.lbl_moments, 1)
         mtools.addWidget(self.ck_moments_all)
         mcol = QVBoxLayout()
