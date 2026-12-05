@@ -331,12 +331,13 @@ class MomentTimeline(QWidget):
     · double-click the strip to add a moment
     · drag a moment's numbered handle (under the strip) to slide it — only the handle slides a moment
     · drag its arrows to change its length; ends snap to the white playhead
-    · double-click a moment or its handle to type its length · right-click it to remove it
-    · Undo / Redo every change.
+    · click a moment to select it, then Delete (button or key) removes it
+    · double-click a moment or its handle to type its length · Undo / Redo every change.
     The moments are shared by every clip in the queue, so the same moments can be converted again with
     another model or other settings for a fair A/B comparison."""
     changed = Signal()                      # moments edited
     zoom_changed = Signal(bool)             # zoomed in?
+    selection_changed = Signal(bool)        # a moment is selected?
     playhead_moved = Signal(float)          # seconds
     history_changed = Signal(bool, bool)    # can undo, can redo
     _thumbs_ready = Signal(int, object)     # generation, [QImage]
@@ -368,6 +369,8 @@ class MomentTimeline(QWidget):
         self._snapped = False
         self._undo, self._redo = [], []
         self.view = (0.0, 0.0)              # the part of the video shown (zoom)
+        self.selected = -1                  # index of the selected moment (-1 = none)
+        self.setFocusPolicy(Qt.ClickFocus)  # so the Delete key works after clicking a moment
         self._path = None
         self.thumbs_range = (0.0, 0.0)
         self._thumb_timer = QTimer(self)
@@ -479,6 +482,7 @@ class MomentTimeline(QWidget):
     def set_moments(self, moments):
         self.moments = [[float(a), float(b)] for a, b in (moments or [])]
         self._undo, self._redo = [], []
+        self.select(-1)
         self._history()
         self.update()
 
@@ -494,6 +498,28 @@ class MomentTimeline(QWidget):
         if emit:
             self.playhead_moved.emit(self.playhead)
 
+    # ----- selection
+    def select(self, i):
+        i = i if 0 <= i < len(self.moments) else -1
+        if i != self.selected:
+            self.selected = i
+            self.selection_changed.emit(i >= 0)
+            self.update()
+
+    def delete_selected(self):
+        if 0 <= self.selected < len(self.moments):
+            self._push(self._copy())
+            del self.moments[self.selected]
+            self.select(-1)
+            self._edited()
+
+    def keyPressEvent(self, e):
+        if e.key() in (Qt.Key_Delete, Qt.Key_Backspace) and self.selected >= 0:
+            self.delete_selected()
+            e.accept()
+            return
+        super().keyPressEvent(e)
+
     # ----- undo / redo
     def _copy(self):
         return [list(m) for m in self.moments]
@@ -508,6 +534,8 @@ class MomentTimeline(QWidget):
         self._history()
 
     def _edited(self):
+        if self.selected >= len(self.moments):
+            self.select(-1)
         self.changed.emit()
         self.update()
 
@@ -534,6 +562,7 @@ class MomentTimeline(QWidget):
         start = max(0.0, min(start, max(0.0, self.duration - length)))
         self.moments.append([start, min(length, self.duration)])
         self._edited()
+        self.select(len(self.moments) - 1)               # a new moment starts selected
 
     def clear_moments(self):
         if self.moments:
@@ -643,8 +672,9 @@ class MomentTimeline(QWidget):
             x0, x1 = self._box(i)
             box = QRectF(x0, r.top() + 2, x1 - x0, r.height() - 4)
             small = box.width() < self.SMALL_W
-            p.setPen(QPen(QColor(self.GREEN), 2))
-            p.setBrush(QColor(*self.GREEN_FILL))
+            sel = i == self.selected
+            p.setPen(QPen(QColor("#7dffa8" if sel else self.GREEN), 3 if sel else 2))
+            p.setBrush(QColor(*self.GREEN_FILL[:3], 175 if sel else self.GREEN_FILL[3]))
             p.drawRoundedRect(box, 3, 3)
             cy, s = box.center().y(), 5.0
             if small:                                    # arrows just outside a small box
@@ -664,7 +694,7 @@ class MomentTimeline(QWidget):
             tb = self._tab(i)
             p.setPen(QPen(QColor(self.GREEN), 2))
             p.drawLine(QPointF(tb.center().x(), r.bottom() - 2), QPointF(tb.center().x(), tb.top() + 1))
-            p.setPen(Qt.NoPen)
+            p.setPen(QPen(QColor("#7dffa8"), 2) if sel else Qt.NoPen)
             p.setBrush(QColor(self.GREEN))
             p.drawRoundedRect(tb, 4, 4)
             p.setPen(QColor("#ffffff"))
@@ -701,12 +731,9 @@ class MomentTimeline(QWidget):
             return
         x, y = e.position().x(), e.position().y()
         mode, i = self._hit(x, y)
-        if e.button() == Qt.RightButton:
-            if i >= 0:
-                self._push(self._copy())
-                del self.moments[i]
-                self._edited()
+        if e.button() != Qt.LeftButton:
             return
+        self.select(i)                                   # click a moment to select it; empty space clears it
         if mode in ("slide", "left", "right"):
             a, b = self.moments[i]
             self._before = self._copy()
@@ -724,7 +751,7 @@ class MomentTimeline(QWidget):
                 a, b = self.moments[i]
                 self.setToolTip(f"Moment {i + 1}: {_fmt_t(a)} – {_fmt_t(a + b)}  ({b:.1f} s)\n"
                                 "Drag the numbered handle underneath to slide it · drag an arrow to resize (ends snap "
-                                "to the white line) · double-click to type its length · right-click to remove")
+                                "to the white line) · double-click to type its length · click to select, then Delete removes it")
             else:
                 self.setToolTip("Double-click to add a moment here · move the white playhead with the Preview "
                                 "slider, then drag a moment's arrow to it — it snaps")
@@ -1966,6 +1993,12 @@ class MainWindow(QMainWindow):
         self.btn_zoom_reset.setEnabled(False)
         self.btn_clear_moments = QPushButton("Clear")
         self.btn_clear_moments.clicked.connect(self.timeline.clear_moments)
+        self.btn_delete_moment = QPushButton("Delete")
+        self.btn_delete_moment.setToolTip("Delete the selected moment (click a moment to select it; the Delete key "
+                                          "works too)")
+        self.btn_delete_moment.setEnabled(False)
+        self.btn_delete_moment.clicked.connect(self.timeline.delete_selected)
+        self.timeline.selection_changed.connect(self.btn_delete_moment.setEnabled)
         self.ck_moments_all = QCheckBox("All videos in the queue")
         self.ck_moments_all.setToolTip("Convert the same moments of every video in the queue "
                                        "(moments past a video's end are skipped)")
@@ -1978,6 +2011,7 @@ class MainWindow(QMainWindow):
         mtools.addWidget(self.btn_undo_moment)
         mtools.addWidget(self.btn_redo_moment)
         mtools.addWidget(self.btn_clear_moments)
+        mtools.addWidget(self.btn_delete_moment)
         mtools.addSpacing(10)
         zl = QLabel("Zoom")
         zl.setObjectName("muted")
