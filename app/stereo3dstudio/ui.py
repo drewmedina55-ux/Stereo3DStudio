@@ -327,9 +327,9 @@ def _fmt_t(t):
 class MomentTimeline(QWidget):
     """Filmstrip timeline of the selected video with your own preview moments on it.
 
-    Click or drag on the empty strip to move the playhead · double-click it to add a moment there ·
-    drag a moment to move it · drag its arrows to change its length · double-click a moment to type its length ·
-    right-click a moment to remove it. Working on moments never moves the playhead.
+    The white playhead is moved only with the Preview slider; clicking here never moves it. Double-click the strip
+    to add a moment · drag a moment to move it · drag its arrows to change its length · moment ends snap to the
+    playhead · double-click a moment to type its length · right-click a moment to remove it.
     The moments are shared by every clip in the queue, so the same moments can be converted again with
     another model or other settings for a fair A/B comparison."""
     changed = Signal()                      # moments edited
@@ -341,6 +341,7 @@ class MomentTimeline(QWidget):
     HANDLE = 13                             # width of an outside arrow handle
     PAD = 6                                 # extra grab room around a small moment's body
     MIN_LEN = 0.25                          # seconds
+    SNAP = 10                               # moment ends snap to the playhead within this many pixels
     GREEN, GREEN_FILL = "#1e8a46", (22, 110, 56, 135)
 
     def __init__(self, parent=None):
@@ -354,7 +355,8 @@ class MomentTimeline(QWidget):
         self.default_len = 8.0
         self.thumbs = []
         self._gen = 0
-        self._drag = None                   # (mode, index, grab offset seconds)
+        self._drag = None                   # (mode, index, grab offset seconds, start, length)
+        self._snapped = False
         self._thumbs_ready.connect(self._on_thumbs)
 
     # ----- data
@@ -527,9 +529,9 @@ class MomentTimeline(QWidget):
             p.setFont(f)
             tag = QRectF(box.center().x() - 12, box.top() + 1, 24, 14)
             p.drawText(tag, Qt.AlignHCenter | Qt.AlignTop, str(i + 1))
-        # playhead
+        # playhead (green and thicker while a moment end is snapped to it)
         x = self._x(self.playhead)
-        p.setPen(QPen(QColor("#ffffff"), 2))
+        p.setPen(QPen(QColor("#5ce68a"), 3) if self._snapped else QPen(QColor("#ffffff"), 2))
         p.drawLine(int(x), int(r.top()), int(x), int(r.bottom()))
         # ruler
         f = p.font()
@@ -565,8 +567,7 @@ class MomentTimeline(QWidget):
             # remember where it was grabbed; working on a moment never moves the playhead
             self._drag = (mode, i, self._t(x) - a, a, b)
         else:
-            self._drag = ("scrub", -1, 0.0, 0.0, 0.0)
-            self.set_playhead(self._t(x), emit=True)
+            self._drag = None                            # the playhead is moved only with the Preview slider
 
     def mouseMoveEvent(self, e):
         x = e.position().x()
@@ -580,29 +581,40 @@ class MomentTimeline(QWidget):
                                 "Drag to move · drag an arrow to resize · double-click to type its length · "
                                 "right-click to remove")
             else:
-                self.setToolTip("Click to move the playhead · double-click to add a moment here")
+                self.setToolTip("Double-click to add a moment here · move the white playhead with the Preview "
+                                "slider, then drag a moment's arrow to it — it snaps")
             return
         mode, i, off, a0, b0 = self._drag
         t = self._t(x)
-        if mode == "scrub":
-            self.set_playhead(t, emit=True)
-            return
+        ph, near = self.playhead, (lambda tt: abs(self._x(tt) - self._x(self.playhead)) <= self.SNAP)
         if mode == "move":
-            a, b = max(0.0, min(t - off, self.duration - b0)), b0
+            a = max(0.0, min(t - off, self.duration - b0))
+            if near(a):                                  # snap the start, or else the end, to the playhead
+                a = ph
+            elif near(a + b0):
+                a = ph - b0
+            a, b = max(0.0, min(a, self.duration - b0)), b0
         elif mode == "left":                             # the end stays exactly where it was
             end = a0 + b0
+            if near(t):
+                t = ph
             a = max(0.0, min(t, end - self.MIN_LEN))
             b = end - a
         else:                                            # "right": the start stays exactly where it was
             a = a0
+            if near(t):
+                t = ph
             b = max(self.MIN_LEN, min(t, self.duration) - a0)
+        self._snapped = any(abs(v - ph) < 1e-6 for v in (a, a + b))
         self.moments[i] = [a, b]
         self.update()
 
     def mouseReleaseEvent(self, e):
-        if self._drag and self._drag[0] != "scrub":
+        if self._drag:
             self.changed.emit()
         self._drag = None
+        self._snapped = False
+        self.update()
 
     def mouseDoubleClickEvent(self, e):
         if self.duration <= 0:
@@ -636,7 +648,7 @@ class ScrubView(QLabel):
         self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Ignored)
         self.setFixedSize(384, 216)
         self.setStyleSheet("background:#141417;border-radius:8px;color:#8c8c96;")
-        self.setToolTip("2D view of the source at the playhead — scrub the timeline or the preview slider")
+        self.setToolTip("2D view of the source at the playhead — move the Preview slider to look through the video")
         self._img = None
         self._path = None
         self._gen = 0
@@ -1725,7 +1737,9 @@ class MainWindow(QMainWindow):
         tg.setHorizontalSpacing(12)
         tg.setVerticalSpacing(10)
         self.preview_time = QSlider(Qt.Horizontal)
-        self.preview_time.setRange(0, 10000)
+        self.preview_time.setRange(0, 100000)
+        self.preview_time.setSingleStep(1)
+        self.preview_time.setPageStep(1000)
         self.preview_time.setEnabled(False)
         self.preview_time.valueChanged.connect(self._preview_time_label)
         self.lbl_ptime = QLabel("—")
@@ -2700,7 +2714,7 @@ class MainWindow(QMainWindow):
 
     def _preview_time_label(self, *_):
         if getattr(self, "_dur", 0) > 0:
-            t = self._dur * self.preview_time.value() / 10000.0
+            t = self._dur * self.preview_time.value() / 100000.0
             self.lbl_ptime.setText(f"{int(t // 60)}:{t % 60:04.1f}")
         else:
             self.lbl_ptime.setText("—")
@@ -2799,13 +2813,13 @@ class MainWindow(QMainWindow):
         self.scrub.seek(t)
         if getattr(self, "_dur", 0) > 0:
             self.preview_time.blockSignals(True)
-            self.preview_time.setValue(int(round(t / self._dur * 10000)))
+            self.preview_time.setValue(int(round(t / self._dur * 100000)))
             self.preview_time.blockSignals(False)
             self._preview_time_label()
 
     def _preview_slider_to_timeline(self, v):
         if getattr(self, "_dur", 0) > 0:
-            self.timeline.set_playhead(self._dur * v / 10000.0)
+            self.timeline.set_playhead(self._dur * v / 100000.0)
             self.scrub.seek(self.timeline.playhead)
 
     def moments_preview(self):

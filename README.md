@@ -183,8 +183,7 @@ scenes, so it can't tell you whether a new model or setting is really better. **
 pick the scenes once, and every test uses exactly the same frames.
 
 1. Select a video in the queue. The **Moments** timeline under the reel shows a filmstrip of it, and a **2D view**
-   of the video at the playhead appears under the queue — scrub the timeline or the Preview slider to look through
-   the video.
+   of the video at the playhead appears under the queue — move the **Preview** slider to look through the video.
 2. Place your moments — the shots that matter for judging 3D: faces, fine detail like hair or foliage, fast
    action, dark scenes, wide landscapes.
    - **Double-click** the strip (or click **+ Add moment**) to add a moment at that point, as long as the
@@ -193,9 +192,12 @@ pick the scenes once, and every test uses exactly the same frames.
      move it, **drag an arrow** to change its length (the other end stays put), **double-click** it to type its
      length in seconds, **right-click** it to remove it. A short moment on a long film gets its arrow handles just
      outside it, so it's still easy to grab.
-   - Clicking the empty strip (or using the **Preview** slider) moves the white playhead; working on moments never
-     moves it. **Preview frame** renders exactly the frame at the playhead in a compact preview window that you can
-     resize down small and that stays open — press Preview frame again to update it.
+   - **Snap to the white line:** the white playhead is moved only with the **Preview** slider (clicking the
+     timeline never moves it). Find a good start with the slider, drag a moment's left arrow near the line and it
+     snaps exactly to it (the line lights up green); then slide on to a good end and snap the right arrow the same
+     way. Moving a whole moment snaps its start or end too.
+   - **Preview frame** renders exactly the frame at the playhead in a compact preview window that you can resize
+     down small and that stays open — press Preview frame again to update it.
 3. Click **Moments preview**. Only those moments are cut out (with their sound), joined and converted.
 4. Change the depth model, 3D strength, stereo method or anything else, and click **Moments preview** again.
 

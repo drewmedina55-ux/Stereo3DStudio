@@ -12,7 +12,11 @@
 - **Moments timeline:** moments are dark green boxes at their true length with small outward arrows on both ends; a
   short moment on a long film gets its arrow handles just outside it, so it's still easy to grab, move and resize.
   Resizing keeps the other end exactly where it was (no sliding), down to a quarter of a second. Double-click a
-  moment to type its length in seconds. Working on moments never moves the playhead.
+  moment to type its length in seconds.
+- **Snap moments to the playhead:** the white line is moved only with the Preview slider (clicking the timeline no
+  longer moves it). Drag a moment's arrow near the line and that end snaps exactly to it — the line turns green while
+  snapped — so you can set a start, slide on, and set an end. Moving a moment snaps its start or end too. The Preview
+  slider is 100× finer than before (about 0.06 s per step on a 107-minute film).
 - **Preview frame** renders exactly the frame at the timeline playhead (the Preview slider is 10× finer, too). Its
   window now follows the Live view rules: it opens compact at the picture's shape, can be made much smaller, has a
   size grip and a view menu, and stays open — Preview frame again shows the new frame in the same window.
