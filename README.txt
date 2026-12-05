@@ -1,10 +1,10 @@
-Stereo3D Studio 1.4.5
+Stereo3D Studio 1.4.4
 2D -> 3D image & video converter with NVIDIA GPU acceleration
 Created by Drew Medina - https://drewmedina.com
 Made with Claude Opus 5.5
 
 INSTALL
-  Setup wizard (Stereo3DStudio_v1.4.5_Setup.exe): run it. It finds an
+  Setup wizard (Stereo3DStudio_v1.4.4_Setup.exe): run it. It finds an
   existing install (default C:\Apps\Stereo3DStudio) and offers:
     Update         replaces the program files only - models, settings,
                    Python and PyTorch stay. Quick.
