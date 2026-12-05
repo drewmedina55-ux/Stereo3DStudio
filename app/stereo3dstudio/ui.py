@@ -1424,6 +1424,11 @@ class MainWindow(QMainWindow):
         h.setObjectName("h2")
         top.addWidget(h)
         top.addStretch(1)
+        self.ck_auto_drop = QCheckBox("Auto-convert dropped videos")
+        self.ck_auto_drop.setToolTip("Videos you drag into the queue start converting straight away with the current "
+                                     "settings. If a conversion is already running, they join the end of it.")
+        top.addWidget(self.ck_auto_drop)
+        top.addSpacing(8)
         self.btn_add = QPushButton("+ Files")
         self.btn_add_dir = QPushButton("+ Folder")
         self.btn_remove = QPushButton("Remove")
@@ -1812,10 +1817,7 @@ class MainWindow(QMainWindow):
         self.ck_auto_img = QCheckBox("Images added → Lotus image preset (videos switch back)")
         self.ck_auto_img.setToolTip(f"Adding images loads “{IMAGE_PRESET}”. Adding videos afterwards restores "
                                     "the settings you had before.")
-        self.ck_auto_drop = QCheckBox("Auto-convert dropped videos (uses the current settings)")
-        self.ck_auto_drop.setToolTip("Videos you drag into the queue start converting straight away with the settings "
-                                     "shown now. If a conversion is already running, they join the end of it.")
-        for c in (self.ck_recursive, self.ck_meta, self.ck_auto_img, self.ck_auto_drop):
+        for c in (self.ck_recursive, self.ck_meta, self.ck_auto_img):
             g.addWidget(c, g.rowCount(), 1)
         note = QLabel("Half SBS files are saved as <i>name_HSBS.mp4</i>, Full SBS as <i>name_LRF_Full_SBS.mp4</i>.")
         note.setWordWrap(True)

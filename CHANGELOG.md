@@ -2,7 +2,7 @@
 
 ## 1.4.3
 
-- **Auto-convert dropped videos** (Files tab, off by default): videos dragged into the queue start converting right
+- **Auto-convert dropped videos** (checkbox next to **+ Files**, off by default): videos dragged into the queue start converting right
   away with the current settings. If a conversion is already running, they join the end of it. Only the dropped
   videos are converted — other items waiting in the queue are left alone.
 
