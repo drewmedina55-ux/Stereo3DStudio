@@ -50,6 +50,8 @@ A collection of clips converted to 3D with Stereo3D Studio.<br>
 ## Features
 
 - **Drag & drop queue** for videos, images and whole folders, with thumbnails; finished items leave the queue.
+  Optional **Auto-convert dropped videos** (Files tab, off by default): dropped videos start converting right away
+  with the current settings, or join the end of a conversion that's already running.
 - **Odyssey 3D presets** — Half SBS output, Depth Anything V2 Large, MLBW + inpaint stereo, tuned for 16 GB GPUs.
 - **Every 3D format**: Half / Full SBS, top-bottom, VR180, cross-eyed, anaglyph, RGB + depth — see [3D output modes](#3d-output-modes).
 - **🆕 Setup wizard** — a standard Windows installer: no admin rights, Start-menu entry, uninstall from Windows

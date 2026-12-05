@@ -142,6 +142,7 @@ DEFAULTS = {
     "sharp_stabilize": True,        # SHARP on video: steady fine detail between frames (optical flow)
     "sharp_pipeline": True,         # SHARP on video: predict the next frame while rendering this one (GPU)
     "keep_awake": True,             # keep the PC from sleeping while converting
+    "auto_convert_drop": False,     # videos dropped into the queue start converting right away
     "sharp_render": 720,            # SHARP on video: render the eyes at most this tall (0 = processing size)
     "max_workers": 0,
     "cuda_stream": False,

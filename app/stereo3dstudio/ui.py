@@ -1647,7 +1647,7 @@ class MainWindow(QMainWindow):
         self.btn_stop.clicked.connect(self.stop)
         self.btn_start = QPushButton("Convert to 3D")
         self.btn_start.setObjectName("go")
-        self.btn_start.clicked.connect(self.start)
+        self.btn_start.clicked.connect(lambda *_: self.start())
         for b in (self.btn_pause, self.btn_stop):
             b.setMinimumHeight(44)
             al.addWidget(b)
@@ -1812,7 +1812,10 @@ class MainWindow(QMainWindow):
         self.ck_auto_img = QCheckBox("Images added → Lotus image preset (videos switch back)")
         self.ck_auto_img.setToolTip(f"Adding images loads “{IMAGE_PRESET}”. Adding videos afterwards restores "
                                     "the settings you had before.")
-        for c in (self.ck_recursive, self.ck_meta, self.ck_auto_img):
+        self.ck_auto_drop = QCheckBox("Auto-convert dropped videos (uses the current settings)")
+        self.ck_auto_drop.setToolTip("Videos you drag into the queue start converting straight away with the settings "
+                                     "shown now. If a conversion is already running, they join the end of it.")
+        for c in (self.ck_recursive, self.ck_meta, self.ck_auto_img, self.ck_auto_drop):
             g.addWidget(c, g.rowCount(), 1)
         note = QLabel("Half SBS files are saved as <i>name_HSBS.mp4</i>, Full SBS as <i>name_LRF_Full_SBS.mp4</i>.")
         note.setWordWrap(True)
@@ -2035,6 +2038,7 @@ class MainWindow(QMainWindow):
         self.ck_recursive.setChecked(s["recursive"])
         self._set_combo_data(self.cb_imgout, s.get("image_output", "single"))
         self.ck_auto_img.setChecked(bool(s.get("auto_image_preset", True)))
+        self.ck_auto_drop.setChecked(bool(s.get("auto_convert_drop", False)))
         self.ck_meta.setChecked(s["metadata_in_name"])
         self.ck_open_done.setChecked(bool(s.get("open_when_done", True)))
         self._apply_title(s)
@@ -2098,6 +2102,7 @@ class MainWindow(QMainWindow):
             "recursive": self.ck_recursive.isChecked(),
             "image_output": self.cb_imgout.currentData(),
             "auto_image_preset": self.ck_auto_img.isChecked(),
+            "auto_convert_drop": self.ck_auto_drop.isChecked(),
             "resume": False,
             "metadata_in_name": self.ck_meta.isChecked(),
             "open_when_done": self.ck_open_done.isChecked(),
@@ -2275,7 +2280,28 @@ class MainWindow(QMainWindow):
             e.acceptProposedAction()
 
     def dropEvent(self, e):
+        before = {it["id"] for it in self.items}
         self.add_paths([u.toLocalFile() for u in e.mimeData().urls() if u.isLocalFile()])
+        if self.ck_auto_drop.isChecked():
+            new = [it for it in self.items if it["id"] not in before and it["type"] == "Video"]
+            if new:
+                self._auto_convert(new)
+
+    def _auto_convert(self, new):
+        """'Auto-convert dropped videos': start right away, or join the end of the running conversion."""
+        if self.converter.running() and getattr(self, "_settings", None) is not None:
+            for it in new:
+                self._pending.append((it["id"], it["path"], self._output_for(it["path"])))
+                self._set_status(self._row_of(it["id"]), "Queued", "")
+            self.job_total += len(new)
+            self.pb_queue.setMaximum(self.job_total)
+            self.lbl_queue.setText(f"Queue {self.job_done} / {self.job_total}")
+            self.append_log(f"Auto-convert: {len(new)} dropped video(s) added to the running conversion.")
+        elif getattr(self, "_previewing", False):
+            self.append_log("Auto-convert: a preview is running — press Convert to 3D when it's done.")
+        else:
+            self.append_log(f"Auto-convert: converting {len(new)} dropped video(s) with the current settings.")
+            self.start(only_ids={it["id"] for it in new})
 
     def add_files_dialog(self):
         exts = " ".join("*" + x for x in sorted(E.VIDEO_EXTS | E.IMAGE_EXTS))
@@ -2603,7 +2629,7 @@ class MainWindow(QMainWindow):
             w.show()
         self._run_next()
 
-    def start(self):
+    def start(self, only_ids=None):
         if not self.items:
             return
         s = self.collect()
@@ -2611,7 +2637,10 @@ class MainWindow(QMainWindow):
         if not self._ensure_model(s):
             return
         # everything in the queue is converted from scratch - never resumed or skipped
-        pending = list(range(len(self.items)))
+        # (only_ids: just these items — used by "Auto-convert dropped videos")
+        pending = [i for i, it in enumerate(self.items) if only_ids is None or it["id"] in only_ids]
+        if not pending:
+            return
         self._pending = [(self.items[i]["id"], self.items[i]["path"], self._output_for(self.items[i]["path"]))
                          for i in pending]
         for i in pending:
