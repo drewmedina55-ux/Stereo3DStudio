@@ -189,13 +189,13 @@ pick the scenes once, and every test uses exactly the same frames.
    action, dark scenes, wide landscapes.
    - **Double-click** the strip (or click **+ Add moment**) to add a moment at that point, as long as the
      "s moments" value.
-   - Moments are **dark green** boxes with small arrows on both ends. **Drag** a moment to move it, **drag an
-     end** (the arrows) to change its length, **right-click** it to remove it. Short moments on a long film are
-     still drawn wide enough to grab easily.
-   - The white playhead follows the **Preview** slider and whatever you click or drag on the timeline (a moment's
-     start, the spot you grab, or the end you're trimming). **Preview frame** renders exactly that frame in a
-     compact preview window that you can resize down small and that stays open — press Preview frame again to
-     update it.
+   - Moments are **dark green** boxes at their true length, with small arrows on both ends. **Drag** a moment to
+     move it, **drag an arrow** to change its length (the other end stays put), **double-click** it to type its
+     length in seconds, **right-click** it to remove it. A short moment on a long film gets its arrow handles just
+     outside it, so it's still easy to grab.
+   - Clicking the empty strip (or using the **Preview** slider) moves the white playhead; working on moments never
+     moves it. **Preview frame** renders exactly the frame at the playhead in a compact preview window that you can
+     resize down small and that stays open — press Preview frame again to update it.
 3. Click **Moments preview**. Only those moments are cut out (with their sound), joined and converted.
 4. Change the depth model, 3D strength, stereo method or anything else, and click **Moments preview** again.
 

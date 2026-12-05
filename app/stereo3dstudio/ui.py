@@ -327,16 +327,20 @@ def _fmt_t(t):
 class MomentTimeline(QWidget):
     """Filmstrip timeline of the selected video with your own preview moments on it.
 
-    Click or drag on the strip to move the playhead · double-click to add a moment there ·
-    drag a moment to move it · drag its edges to change its length · right-click a moment to remove it.
+    Click or drag on the empty strip to move the playhead · double-click it to add a moment there ·
+    drag a moment to move it · drag its arrows to change its length · double-click a moment to type its length ·
+    right-click a moment to remove it. Working on moments never moves the playhead.
     The moments are shared by every clip in the queue, so the same moments can be converted again with
     another model or other settings for a fair A/B comparison."""
     changed = Signal()                      # moments edited
     playhead_moved = Signal(float)          # seconds
     _thumbs_ready = Signal(int, object)     # generation, [QImage]
 
-    STRIP_H, RULER_H, EDGE = 54, 18, 10
-    MIN_W = 46                              # a moment is never drawn narrower than this, so it's easy to grab
+    STRIP_H, RULER_H, EDGE = 54, 18, 9
+    SMALL_W = 30                            # narrower than this: the resize arrows sit outside the box
+    HANDLE = 13                             # width of an outside arrow handle
+    PAD = 6                                 # extra grab room around a small moment's body
+    MIN_LEN = 0.25                          # seconds
     GREEN, GREEN_FILL = "#1e8a46", (22, 110, 56, 135)
 
     def __init__(self, parent=None):
@@ -436,27 +440,31 @@ class MomentTimeline(QWidget):
         return max(0.0, min(self.duration, (x - r.left()) / max(1.0, r.width()) * self.duration))
 
     def _box(self, i):
-        """On-screen (x0, x1) of moment i: its real span, widened to MIN_W pixels when it's shorter than that
-        (a few seconds of a long film would otherwise be a hairline you can't grab)."""
+        """On-screen (x0, x1) of moment i: exactly its span (at least 3 px so it's always visible)."""
         a, b = self.moments[i]
-        r = self._strip()
         x0, x1 = self._x(a), self._x(min(a + b, self.duration))
-        if x1 - x0 < self.MIN_W:
-            x1 = x0 + self.MIN_W
-            if x1 > r.right():
-                x0, x1 = r.right() - self.MIN_W, r.right()
-        return x0, x1
+        return x0, max(x1, x0 + 3)
+
+    def _zones(self, i):
+        """Grab zones of moment i: (left handle, body, right handle) as (x_from, x_to). A small moment gets its
+        arrow handles outside the box, so it can still be grabbed, moved and resized easily."""
+        x0, x1 = self._box(i)
+        if x1 - x0 < self.SMALL_W:
+            p, h = self.PAD, self.HANDLE
+            return (x0 - p - h, x0 - p), (x0 - p, x1 + p), (x1 + p, x1 + p + h)
+        e = self.EDGE
+        return (x0 - 4, x0 + e), (x0 + e, x1 - e), (x1 - e, x1 + 4)
 
     def _hit(self, x):
-        """(mode, index) under x: 'left'/'right' edge or 'move' body, newest moment first."""
+        """(mode, index) under x: 'left'/'right' handle or 'move' body, newest moment first."""
         for i in range(len(self.moments) - 1, -1, -1):
-            x0, x1 = self._box(i)
-            if abs(x - x0) <= self.EDGE:
-                return "left", i
-            if abs(x - x1) <= self.EDGE:
-                return "right", i
-            if x0 < x < x1:
+            (l0, l1), (b0, b1), (r0, r1) = self._zones(i)
+            if b0 <= x <= b1:
                 return "move", i
+            if l0 <= x <= l1:
+                return "left", i
+            if r0 <= x <= r1:
+                return "right", i
         return None, -1
 
     # ----- painting
@@ -494,13 +502,22 @@ class MomentTimeline(QWidget):
         for i, (a, b) in enumerate(self.moments):
             x0, x1 = self._box(i)
             box = QRectF(x0, r.top() + 2, x1 - x0, r.height() - 4)
+            small = box.width() < self.SMALL_W
             p.setPen(QPen(QColor(self.GREEN), 2))
             p.setBrush(QColor(*self.GREEN_FILL))
-            p.drawRoundedRect(box, 4, 4)
+            p.drawRoundedRect(box, 3, 3)
             cy, s = box.center().y(), 5.0
+            if small:                                    # handles just outside a small box
+                p.setPen(Qt.NoPen)
+                p.setBrush(QColor(*self.GREEN_FILL[:3], 200))
+                pd, h = self.PAD, self.HANDLE
+                p.drawRoundedRect(QRectF(x0 - pd - h, cy - 9, h - 1, 18), 3, 3)
+                p.drawRoundedRect(QRectF(x1 + pd + 1, cy - 9, h - 1, 18), 3, 3)
+                lx, rx = x0 - pd - h + 2, x1 + pd + h - 2
+            else:
+                lx, rx = box.left() + 4, box.right() - 4
             p.setPen(Qt.NoPen)
-            p.setBrush(QColor("#ffffff"))
-            lx, rx = box.left() + 4, box.right() - 4            # arrow tips, pointing out of the box
+            p.setBrush(QColor("#ffffff"))                # arrow tips, pointing outward
             p.drawPolygon(QPolygonF([QPointF(lx, cy), QPointF(lx + s, cy - s), QPointF(lx + s, cy + s)]))
             p.drawPolygon(QPolygonF([QPointF(rx, cy), QPointF(rx - s, cy - s), QPointF(rx - s, cy + s)]))
             p.setPen(QColor("#ffffff"))
@@ -508,7 +525,8 @@ class MomentTimeline(QWidget):
             f.setPointSizeF(8.5)
             f.setBold(True)
             p.setFont(f)
-            p.drawText(box.adjusted(4, 2, -2, 0), Qt.AlignHCenter | Qt.AlignTop, str(i + 1))
+            tag = QRectF(box.center().x() - 12, box.top() + 1, 24, 14)
+            p.drawText(tag, Qt.AlignHCenter | Qt.AlignTop, str(i + 1))
         # playhead
         x = self._x(self.playhead)
         p.setPen(QPen(QColor("#ffffff"), 2))
@@ -544,11 +562,10 @@ class MomentTimeline(QWidget):
             return
         if mode:
             a, b = self.moments[i]
-            self._drag = (mode, i, self._t(x) - a)
-            # the playhead goes to what you picked: the spot you grabbed, or the edge you're trimming
-            self.set_playhead({"left": a, "right": a + b}.get(mode, min(self._t(x), a + b)), emit=True)
+            # remember where it was grabbed; working on a moment never moves the playhead
+            self._drag = (mode, i, self._t(x) - a, a, b)
         else:
-            self._drag = ("scrub", -1, 0.0)
+            self._drag = ("scrub", -1, 0.0, 0.0, 0.0)
             self.set_playhead(self._t(x), emit=True)
 
     def mouseMoveEvent(self, e):
@@ -560,26 +577,26 @@ class MomentTimeline(QWidget):
             if mode:
                 a, b = self.moments[_]
                 self.setToolTip(f"Moment {_ + 1}: {_fmt_t(a)} – {_fmt_t(a + b)}  ({b:.1f} s)\n"
-                                "Drag to move · drag an edge to resize · right-click to remove")
+                                "Drag to move · drag an arrow to resize · double-click to type its length · "
+                                "right-click to remove")
             else:
                 self.setToolTip("Click to move the playhead · double-click to add a moment here")
             return
-        mode, i, off = self._drag
+        mode, i, off, a0, b0 = self._drag
         t = self._t(x)
         if mode == "scrub":
             self.set_playhead(t, emit=True)
             return
-        a, b = self.moments[i]
         if mode == "move":
-            a = max(0.0, min(t - off, self.duration - b))
-        elif mode == "left":
-            end = a + b
-            a = max(0.0, min(t, end - 0.5))
+            a, b = max(0.0, min(t - off, self.duration - b0)), b0
+        elif mode == "left":                             # the end stays exactly where it was
+            end = a0 + b0
+            a = max(0.0, min(t, end - self.MIN_LEN))
             b = end - a
-        elif mode == "right":
-            b = max(0.5, min(t, self.duration) - a)
+        else:                                            # "right": the start stays exactly where it was
+            a = a0
+            b = max(self.MIN_LEN, min(t, self.duration) - a0)
         self.moments[i] = [a, b]
-        self.set_playhead({"left": a, "right": a + b}.get(mode, min(a + off, a + b)), emit=True)
         self.update()
 
     def mouseReleaseEvent(self, e):
@@ -588,8 +605,22 @@ class MomentTimeline(QWidget):
         self._drag = None
 
     def mouseDoubleClickEvent(self, e):
-        if self.duration > 0 and self._hit(e.position().x())[0] is None:
+        if self.duration <= 0:
+            return
+        mode, i = self._hit(e.position().x())
+        if mode is None:
             self.add_moment(at=self._t(e.position().x()) - self.default_len / 2)
+            return
+        self._drag = None
+        a, b = self.moments[i]
+        from PySide6.QtWidgets import QInputDialog
+        v, ok = QInputDialog.getDouble(self, f"Moment {i + 1}", f"Length of moment {i + 1} in seconds "
+                                       f"(starts at {_fmt_t(a)}):", round(b, 1), self.MIN_LEN,
+                                       max(self.MIN_LEN, self.duration - a), 1)
+        if ok:
+            self.moments[i] = [a, float(v)]
+            self.changed.emit()
+            self.update()
 
 
 class ScrubView(QLabel):

@@ -9,9 +9,10 @@
   0.45, foreground boost 0, edge fix 1, MLBW L2 + inpaint, both eyes, screen edges flat, depth anti-aliasing.
 - Depth resolution **644** is labelled *(slower - higher quality)*.
 - The date is gone from the bottom left; the version stays.
-- **Moments timeline:** moments are dark green with small outward arrows on both ends, and are always drawn at least
-  46 px wide, so even an 8 s moment on a feature film is easy to grab, move and resize. Clicking or dragging a
-  moment moves the playhead to that spot (or to the end you're trimming).
+- **Moments timeline:** moments are dark green boxes at their true length with small outward arrows on both ends; a
+  short moment on a long film gets its arrow handles just outside it, so it's still easy to grab, move and resize.
+  Resizing keeps the other end exactly where it was (no sliding), down to a quarter of a second. Double-click a
+  moment to type its length in seconds. Working on moments never moves the playhead.
 - **Preview frame** renders exactly the frame at the timeline playhead (the Preview slider is 10× finer, too). Its
   window now follows the Live view rules: it opens compact at the picture's shape, can be made much smaller, has a
   size grip and a view menu, and stays open — Preview frame again shows the new frame in the same window.
