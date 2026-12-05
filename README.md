@@ -176,20 +176,26 @@ or press **Convert to 3D** when it looks right. Reel length and moment length ar
 
 ## 🆕 Moments preview — A/B testing
 
-<p align="center"><img src="docs/moments_timeline.png" width="900" alt="The Moments timeline in Stereo3D Studio: a filmstrip with two red moments placed on it"></p>
+<p align="center"><img src="docs/moments_timeline.png" width="900" alt="The Moments timeline in Stereo3D Studio: a filmstrip with moments placed on it"></p>
 
 The conversion preview reel picks **random** moments — great for a first look, but every click shows different
 scenes, so it can't tell you whether a new model or setting is really better. **Moments preview** fixes that: you
 pick the scenes once, and every test uses exactly the same frames.
 
-1. Select a video in the queue. The **Moments** timeline under the reel shows a filmstrip of it.
+1. Select a video in the queue. The **Moments** timeline under the reel shows a filmstrip of it, and a **2D view**
+   of the video at the playhead appears under the queue — scrub the timeline or the Preview slider to look through
+   the video.
 2. Place your moments — the shots that matter for judging 3D: faces, fine detail like hair or foliage, fast
    action, dark scenes, wide landscapes.
    - **Double-click** the strip (or click **+ Add moment**) to add a moment at that point, as long as the
      "s moments" value.
-   - **Drag** a moment to move it, **drag its edges** to change its length, **right-click** it to remove it.
-   - The white playhead follows the **Preview** slider, so you can scrub to a spot and check it with
-     **Preview frame** first.
+   - Moments are **dark green** boxes with small arrows on both ends. **Drag** a moment to move it, **drag an
+     end** (the arrows) to change its length, **right-click** it to remove it. Short moments on a long film are
+     still drawn wide enough to grab easily.
+   - The white playhead follows the **Preview** slider and whatever you click or drag on the timeline (a moment's
+     start, the spot you grab, or the end you're trimming). **Preview frame** renders exactly that frame in a
+     compact preview window that you can resize down small and that stays open — press Preview frame again to
+     update it.
 3. Click **Moments preview**. Only those moments are cut out (with their sound), joined and converted.
 4. Change the depth model, 3D strength, stereo method or anything else, and click **Moments preview** again.
 

@@ -7,7 +7,7 @@ import time
 import tempfile
 from os import path
 
-from PySide6.QtCore import Qt, QPoint, QRectF, QSize, QObject, Signal, QTimer, QUrl, QSize
+from PySide6.QtCore import Qt, QPoint, QPointF, QRectF, QSize, QObject, Signal, QTimer, QUrl, QSize
 from PySide6.QtGui import QIcon, QPixmap, QImage, QDesktopServices, QAction, QColor, QFont
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QHBoxLayout, QVBoxLayout, QGridLayout, QLabel, QPushButton,
@@ -335,7 +335,9 @@ class MomentTimeline(QWidget):
     playhead_moved = Signal(float)          # seconds
     _thumbs_ready = Signal(int, object)     # generation, [QImage]
 
-    STRIP_H, RULER_H, EDGE = 54, 18, 7
+    STRIP_H, RULER_H, EDGE = 54, 18, 10
+    MIN_W = 46                              # a moment is never drawn narrower than this, so it's easy to grab
+    GREEN, GREEN_FILL = "#1e8a46", (22, 110, 56, 135)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -433,11 +435,22 @@ class MomentTimeline(QWidget):
         r = self._strip()
         return max(0.0, min(self.duration, (x - r.left()) / max(1.0, r.width()) * self.duration))
 
+    def _box(self, i):
+        """On-screen (x0, x1) of moment i: its real span, widened to MIN_W pixels when it's shorter than that
+        (a few seconds of a long film would otherwise be a hairline you can't grab)."""
+        a, b = self.moments[i]
+        r = self._strip()
+        x0, x1 = self._x(a), self._x(min(a + b, self.duration))
+        if x1 - x0 < self.MIN_W:
+            x1 = x0 + self.MIN_W
+            if x1 > r.right():
+                x0, x1 = r.right() - self.MIN_W, r.right()
+        return x0, x1
+
     def _hit(self, x):
         """(mode, index) under x: 'left'/'right' edge or 'move' body, newest moment first."""
         for i in range(len(self.moments) - 1, -1, -1):
-            a, b = self.moments[i]
-            x0, x1 = self._x(a), self._x(a + b)
+            x0, x1 = self._box(i)
             if abs(x - x0) <= self.EDGE:
                 return "left", i
             if abs(x - x1) <= self.EDGE:
@@ -476,20 +489,26 @@ class MomentTimeline(QWidget):
                                  QRectF(pm.rect()))
             p.fillRect(r, QColor(0, 0, 0, 90))
             p.restore()
-        # moments
+        # moments: dark green boxes with outward arrows on both ends (drag an end to resize)
+        from PySide6.QtGui import QPolygonF
         for i, (a, b) in enumerate(self.moments):
-            x0, x1 = self._x(a), self._x(min(a + b, self.duration))
-            box = QRectF(x0, r.top() + 2, max(3.0, x1 - x0), r.height() - 4)
-            p.setPen(QPen(QColor(ACCENT), 2))
-            p.setBrush(QColor(255, 79, 82, 95))
+            x0, x1 = self._box(i)
+            box = QRectF(x0, r.top() + 2, x1 - x0, r.height() - 4)
+            p.setPen(QPen(QColor(self.GREEN), 2))
+            p.setBrush(QColor(*self.GREEN_FILL))
             p.drawRoundedRect(box, 4, 4)
+            cy, s = box.center().y(), 5.0
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor("#ffffff"))
+            lx, rx = box.left() + 4, box.right() - 4            # arrow tips, pointing out of the box
+            p.drawPolygon(QPolygonF([QPointF(lx, cy), QPointF(lx + s, cy - s), QPointF(lx + s, cy + s)]))
+            p.drawPolygon(QPolygonF([QPointF(rx, cy), QPointF(rx - s, cy - s), QPointF(rx - s, cy + s)]))
             p.setPen(QColor("#ffffff"))
             f = p.font()
             f.setPointSizeF(8.5)
             f.setBold(True)
             p.setFont(f)
-            if box.width() > 18:
-                p.drawText(box.adjusted(4, 2, -2, 0), Qt.AlignLeft | Qt.AlignTop, str(i + 1))
+            p.drawText(box.adjusted(4, 2, -2, 0), Qt.AlignHCenter | Qt.AlignTop, str(i + 1))
         # playhead
         x = self._x(self.playhead)
         p.setPen(QPen(QColor("#ffffff"), 2))
@@ -524,8 +543,10 @@ class MomentTimeline(QWidget):
                 self.update()
             return
         if mode:
-            a, _b = self.moments[i]
+            a, b = self.moments[i]
             self._drag = (mode, i, self._t(x) - a)
+            # the playhead goes to what you picked: the spot you grabbed, or the edge you're trimming
+            self.set_playhead({"left": a, "right": a + b}.get(mode, min(self._t(x), a + b)), emit=True)
         else:
             self._drag = ("scrub", -1, 0.0)
             self.set_playhead(self._t(x), emit=True)
@@ -558,6 +579,7 @@ class MomentTimeline(QWidget):
         elif mode == "right":
             b = max(0.5, min(t, self.duration) - a)
         self.moments[i] = [a, b]
+        self.set_playhead({"left": a, "right": a + b}.get(mode, min(a + off, a + b)), emit=True)
         self.update()
 
     def mouseReleaseEvent(self, e):
@@ -568,6 +590,107 @@ class MomentTimeline(QWidget):
     def mouseDoubleClickEvent(self, e):
         if self.duration > 0 and self._hit(e.position().x())[0] is None:
             self.add_moment(at=self._t(e.position().x()) - self.default_len / 2)
+
+
+class ScrubView(QLabel):
+    """2D view of the selected video at the timeline playhead, for scrubbing.
+
+    Frames are decoded on a background thread that only ever works on the newest request. While you scrub it shows
+    the nearest keyframe straight away; when you stop it decodes the exact frame."""
+    _ready = Signal(int, object, float)          # generation, QImage, seconds
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setAlignment(Qt.AlignCenter)
+        self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Ignored)
+        self.setFixedSize(384, 216)
+        self.setStyleSheet("background:#141417;border-radius:8px;color:#8c8c96;")
+        self.setToolTip("2D view of the source at the playhead — scrub the timeline or the preview slider")
+        self._img = None
+        self._path = None
+        self._gen = 0
+        self._req = None                         # (gen, path, t, exact)
+        self._cv = threading.Condition()
+        self._exact = QTimer(self)
+        self._exact.setSingleShot(True)
+        self._exact.timeout.connect(lambda: self._request(exact=True))
+        self._t = 0.0
+        self._ready.connect(self._on_ready)
+        threading.Thread(target=self._worker, daemon=True).start()
+
+    def set_video(self, video_path, t=0.0):
+        self._path = video_path
+        self._gen += 1
+        self._img = None
+        self.clear()
+        self.setVisible(bool(video_path))
+        if video_path:
+            self.setText("Loading…")
+            self.seek(t)
+
+    def seek(self, t):
+        if not self._path:
+            return
+        self._t = float(t)
+        self._request(exact=False)
+        self._exact.start(180)                   # exact frame once scrubbing pauses
+
+    def _request(self, exact):
+        with self._cv:
+            self._req = (self._gen, self._path, self._t, exact)
+            self._cv.notify()
+
+    def _worker(self):
+        import av
+        cont, cpath = None, None
+        while True:
+            with self._cv:
+                while self._req is None:
+                    self._cv.wait()
+                gen, vpath, t, exact = self._req
+                self._req = None
+            try:
+                if vpath != cpath:
+                    if cont is not None:
+                        cont.close()
+                    cont, cpath = av.open(vpath), vpath
+                    cont.streams.video[0].thread_type = "AUTO"
+                st = cont.streams.video[0]
+                cont.seek(int(t / st.time_base), stream=st, backward=True, any_frame=False)
+                frame = None
+                for n, fr in enumerate(cont.decode(st)):
+                    frame = fr
+                    if not exact or fr.time is None or fr.time >= t - 0.02 or n > 600:
+                        break
+                    with self._cv:
+                        if self._req is not None:       # a newer request: drop this one
+                            frame = None
+                            break
+                if frame is None:
+                    continue
+                im = frame.to_image()
+                im.thumbnail((768, 432))
+                data = im.convert("RGB").tobytes()
+                q = QImage(data, im.width, im.height, im.width * 3, QImage.Format_RGB888).copy()
+                self._ready.emit(gen, q, float(frame.time or t))
+            except Exception:
+                cont, cpath = None, None
+
+    def _on_ready(self, gen, img, t):
+        if gen != self._gen:
+            return
+        self._img = img
+        self._paint()
+
+    def _paint(self):
+        if self._img is None:
+            return
+        pm = QPixmap.fromImage(self._img).scaled(self.size(), Qt.KeepAspectRatio, Qt.SmoothTransformation)
+        self.setPixmap(pm)
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self._paint()
 
 
 class ColorBar(QProgressBar):
@@ -707,41 +830,57 @@ def pil_to_qpixmap(im):
 
 # ---------------------------------------------------------------- preview
 class PreviewDialog(QDialog):
+    """Preview frame window: same rules as Live view — opens small and fitted to the picture, can be made much
+    smaller, has a size grip, and stays open (Preview frame again just shows the new frame in it)."""
+    MODES = ["Side-by-side", "Anaglyph", "Wiggle", "Left eye", "Right eye"]
+    START_W = 660
+
     def __init__(self, parent, sbs_image, title):
-        super().__init__(parent)
-        self.setWindowTitle(f"Preview — {title}")
-        self.resize(1280, 760)
+        super().__init__(parent, Qt.Window)
+        self.setModal(False)
+        self.cache = {}
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(10, 6, 10, 6)
+        lay.setSpacing(6)
+        bar = QHBoxLayout()
+        self.cb_mode = QComboBox()
+        self.cb_mode.addItems(self.MODES)
+        self.cb_mode.setMinimumContentsLength(8)
+        self.cb_mode.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.cb_mode.setToolTip("Wiggle flips the eyes rapidly so you can judge depth on a 2D screen")
+        self.cb_mode.currentIndexChanged.connect(lambda *_: self.render())
+        bar.addWidget(self.cb_mode, 1)
+        lay.addLayout(bar)
+        self.view = QLabel()
+        self.view.setAlignment(Qt.AlignCenter)
+        self.view.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Ignored)   # the picture never sizes the window
+        self.view.setMinimumSize(160, 90)
+        self.view.setStyleSheet("background:#141417;border-radius:6px;")
+        lay.addWidget(self.view, 1)
+        foot = QHBoxLayout()
+        self.info = QLabel("")
+        self.info.setObjectName("muted")
+        foot.addWidget(self.info, 1)
+        from PySide6.QtWidgets import QSizeGrip
+        foot.addWidget(QSizeGrip(self), 0, Qt.AlignBottom | Qt.AlignRight)
+        lay.addLayout(foot)
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self._wiggle)
+        self._flip = False
+        self.set_image(sbs_image, title, fit=True)
+
+    def set_image(self, sbs_image, title, fit=False, info=""):
         w = sbs_image.width // 2
         self.left = sbs_image.crop((0, 0, w, sbs_image.height))
         self.right = sbs_image.crop((w, 0, w * 2, sbs_image.height))
         self.sbs = sbs_image
         self.cache = {}
-        self.wiggle_on = False
-
-        lay = QVBoxLayout(self)
-        bar = QHBoxLayout()
-        self.group = QButtonGroup(self)
-        for i, name in enumerate(["Side-by-side", "Anaglyph", "Wiggle", "Left eye", "Right eye"]):
-            rb = QRadioButton(name)
-            self.group.addButton(rb, i)
-            bar.addWidget(rb)
-            if i == 0:
-                rb.setChecked(True)
-        bar.addStretch(1)
-        hint = QLabel("Wiggle flips eyes rapidly so you can judge depth on a 2D screen")
-        hint.setObjectName("muted")
-        bar.addWidget(hint)
-        lay.addLayout(bar)
-        self.view = QLabel()
-        self.view.setAlignment(Qt.AlignCenter)
-        self.view.setMinimumSize(400, 240)
-        self.view.setStyleSheet("background:#141417;border-radius:8px;")
-        lay.addWidget(self.view, 1)
-        self.group.idClicked.connect(self.render)
-        self.timer = QTimer(self)
-        self.timer.timeout.connect(self._wiggle)
-        self._flip = False
-        self.render(0)
+        self.setWindowTitle(f"Preview — {title}")
+        self.info.setText(info)
+        if fit:                                   # first open: compact, at the picture's shape
+            h = int(self.START_W * sbs_image.height / max(1, sbs_image.width)) + 80
+            self.resize(self.START_W, max(220, min(h, 700)))
+        self.render()
 
     def _anaglyph(self):
         from PIL import Image
@@ -766,7 +905,7 @@ class PreviewDialog(QDialog):
         self._show(self._pix("l" if self._flip else "r"))
 
     def render(self, mode=None):
-        mode = self.group.checkedId() if mode is None else mode
+        mode = self.cb_mode.currentIndex() if mode is None else mode
         self.timer.stop()
         if mode == 2:
             self.timer.start(140)
@@ -775,8 +914,12 @@ class PreviewDialog(QDialog):
 
     def resizeEvent(self, e):
         super().resizeEvent(e)
-        if self.group.checkedId() != 2:
+        if self.cb_mode.currentIndex() != 2:
             self.render()
+
+    def closeEvent(self, e):
+        self.timer.stop()
+        super().closeEvent(e)
 
 
 # ---------------------------------------------------------------- about
@@ -1487,7 +1630,12 @@ class MainWindow(QMainWindow):
         self.drop_hint = QLabel("Drop images, videos or folders anywhere in this window")
         self.drop_hint.setObjectName("muted")
         self.drop_hint.setAlignment(Qt.AlignCenter)
-        ql.addWidget(self.drop_hint)
+        self.scrub = ScrubView()                       # 2D view of the selected video at the playhead
+        self.scrub.setVisible(False)
+        brow = QHBoxLayout()
+        brow.addWidget(self.scrub, 0, Qt.AlignBottom)
+        brow.addWidget(self.drop_hint, 1, Qt.AlignBottom)
+        ql.addLayout(brow)
         leftc.addWidget(qc, 1)
 
         # ----- stats row: speed card + progress gauge card
@@ -1546,7 +1694,7 @@ class MainWindow(QMainWindow):
         tg.setHorizontalSpacing(12)
         tg.setVerticalSpacing(10)
         self.preview_time = QSlider(Qt.Horizontal)
-        self.preview_time.setRange(0, 1000)
+        self.preview_time.setRange(0, 10000)
         self.preview_time.setEnabled(False)
         self.preview_time.valueChanged.connect(self._preview_time_label)
         self.lbl_ptime = QLabel("—")
@@ -2515,12 +2663,13 @@ class MainWindow(QMainWindow):
         self.preview_time.setEnabled(self._dur > 0)
         self._preview_time_label()
         self.timeline.set_video(self.items[r]["path"] if self._dur > 0 else None, self._dur)
+        self.scrub.set_video(self.items[r]["path"] if self._dur > 0 else None, self.timeline.playhead)
         self._moments_changed(save=False)
         self._update_buttons()
 
     def _preview_time_label(self, *_):
         if getattr(self, "_dur", 0) > 0:
-            t = self._dur * self.preview_time.value() / 1000.0
+            t = self._dur * self.preview_time.value() / 10000.0
             self.lbl_ptime.setText(f"{int(t // 60)}:{t % 60:04.1f}")
         else:
             self.lbl_ptime.setText("—")
@@ -2616,15 +2765,17 @@ class MainWindow(QMainWindow):
             self._update_buttons()
 
     def _timeline_scrubbed(self, t):
+        self.scrub.seek(t)
         if getattr(self, "_dur", 0) > 0:
             self.preview_time.blockSignals(True)
-            self.preview_time.setValue(int(round(t / self._dur * 1000)))
+            self.preview_time.setValue(int(round(t / self._dur * 10000)))
             self.preview_time.blockSignals(False)
             self._preview_time_label()
 
     def _preview_slider_to_timeline(self, v):
         if getattr(self, "_dur", 0) > 0:
-            self.timeline.set_playhead(self._dur * v / 1000.0)
+            self.timeline.set_playhead(self._dur * v / 10000.0)
+            self.scrub.seek(self.timeline.playhead)
 
     def moments_preview(self):
         if self.converter.running():
@@ -2812,7 +2963,8 @@ class MainWindow(QMainWindow):
         item = self.items[r]
         t = 0.0
         if item["type"] == "Video" and getattr(self, "_dur", 0) > 0:
-            t = self._dur * self.preview_time.value() / 1000.0
+            t = self.timeline.playhead              # exactly the frame chosen on the timeline / preview slider
+        self._preview_t = t if item["type"] == "Video" else None
         s = self.collect()
         if not self._ensure_model(s):
             return
@@ -2843,7 +2995,17 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, APP_NAME, f"Preview failed:\n{title}\n\nOpen the Log for details.")
             return
         self.lbl_cur.setText("Idle")
-        PreviewDialog(self, im, title).exec()
+        t = getattr(self, "_preview_t", None)
+        info = f"Frame at {_fmt_t(t)}" if t is not None else ""
+        dlg = getattr(self, "_preview_dlg", None)
+        if dlg is not None and dlg.isVisible():
+            dlg.set_image(im, title, info=info)            # same window, new frame
+            dlg.raise_()
+            dlg.activateWindow()
+        else:
+            self._preview_dlg = PreviewDialog(self, im, title)
+            self._preview_dlg.info.setText(info)
+            self._preview_dlg.show()
 
     # ---------- log
     def append_log(self, text):

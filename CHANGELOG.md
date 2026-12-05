@@ -9,6 +9,14 @@
   0.45, foreground boost 0, edge fix 1, MLBW L2 + inpaint, both eyes, screen edges flat, depth anti-aliasing.
 - Depth resolution **644** is labelled *(slower - higher quality)*.
 - The date is gone from the bottom left; the version stays.
+- **Moments timeline:** moments are dark green with small outward arrows on both ends, and are always drawn at least
+  46 px wide, so even an 8 s moment on a feature film is easy to grab, move and resize. Clicking or dragging a
+  moment moves the playhead to that spot (or to the end you're trimming).
+- **Preview frame** renders exactly the frame at the timeline playhead (the Preview slider is 10× finer, too). Its
+  window now follows the Live view rules: it opens compact at the picture's shape, can be made much smaller, has a
+  size grip and a view menu, and stays open — Preview frame again shows the new frame in the same window.
+- **2D scrub view:** selecting a video shows it in 2D under the queue at the playhead; scrubbing the timeline or the
+  Preview slider shows the nearest keyframe instantly, then the exact frame when you pause.
 
 ## 1.4.3
 
