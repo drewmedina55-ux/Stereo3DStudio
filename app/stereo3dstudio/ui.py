@@ -1397,7 +1397,7 @@ class MainWindow(QMainWindow):
             sl.addWidget(lg)
             sl.addSpacing(8)
         sl.addSpacing(22)
-        date = QLabel(time.strftime("%d %b %Y").lstrip("0") + f"  ·  v{VERSION}")
+        date = QLabel(f"v{VERSION}")
         date.setObjectName("datepill")
         date.setAlignment(Qt.AlignCenter)
         sl.addWidget(date)
@@ -1732,7 +1732,10 @@ class MainWindow(QMainWindow):
         self.cb_res = self._row(g, "Depth resolution", QComboBox(),
                                 "Higher = finer depth detail, slower. Default lets the model decide.")
         for r in (0, 392, 518, 644, 770, 1036):
-            self.cb_res.addItem("Model default" if r == 0 else str(r), r)
+            label = "Model default" if r == 0 else str(r)
+            if r == 644:
+                label += "   (slower - higher quality)"
+            self.cb_res.addItem(label, r)
 
         g.addWidget(section("Depth effect"), g.rowCount(), 0, 1, 2)
         self.sl_div = self._row(g, "3D strength", SliderSpin(0.0, 6.0, 0.1, 2),

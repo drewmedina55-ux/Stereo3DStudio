@@ -63,7 +63,9 @@ A collection of clips converted to 3D with Stereo3D Studio.<br>
   Windows shutdown or a crash doesn't lose them, with a backup copy. They live in `%APPDATA%\Stereo3DStudio`, outside
   the install folder, so Update, Fresh install and Uninstall never touch them. Choosing a preset changes conversion
   settings only — app options like Auto-convert, Keep awake and Live view stay as you set them.
-- **Odyssey 3D presets** — Half SBS output, Depth Anything V2 Large, MLBW + inpaint stereo, tuned for 16 GB GPUs.
+- **Odyssey 3D presets** — Half SBS output, Depth Anything V2 Large, MLBW + inpaint stereo, tuned for 16 GB GPUs:
+  **Best**, **Fast**, **Max quality** (depth resolution 644, for short clips) and **Film/TV** (depth resolution 644,
+  stronger 3D — strength 2.83, screen plane 0.55, foreground boost 0.3, edge fix 2 — for movies and shows).
 - **Every 3D format**: Half / Full SBS, top-bottom, VR180, cross-eyed, anaglyph, RGB + depth — see [3D output modes](#3d-output-modes).
 - **🆕 Setup wizard** — a standard Windows installer: no admin rights, Start-menu entry, uninstall from Windows
   Settings → Apps, and updates that always keep your downloaded models. See [Install](#install).

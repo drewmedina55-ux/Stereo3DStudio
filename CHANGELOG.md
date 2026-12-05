@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.4.4
+
+- **New preset: Odyssey 3D · Film/TV** — for movies and shows: Half SBS, Depth Anything V2 Large, depth resolution
+  644, 3D strength 2.83, screen plane 0.55, foreground boost 0.3, edge fix 2, MLBW L2 + inpaint, both eyes, screen
+  edges flat, depth anti-aliasing, no flip TTA.
+- **Odyssey 3D · Max quality** updated: depth resolution 644 (was 518), flip TTA off; 3D strength 2.2, screen plane
+  0.45, foreground boost 0, edge fix 1, MLBW L2 + inpaint, both eyes, screen edges flat, depth anti-aliasing.
+- Depth resolution **644** is labelled *(slower - higher quality)*.
+- The date is gone from the bottom left; the version stays.
+
 ## 1.4.3
 
 - **Auto-convert dropped videos** (checkbox next to **+ Files**, off by default): videos dragged into the queue start converting right
