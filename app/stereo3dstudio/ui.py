@@ -332,7 +332,7 @@ class MomentTimeline(QWidget):
     · drag a moment's numbered handle (under the strip) to slide it — only the handle slides a moment
     · drag its arrows to change its length; ends snap to the white playhead
     · click a moment to select it, then Delete (button or key) removes it
-    · double-click a moment or its handle to type its length · Undo / Redo every change.
+    · right-click (or double-click) a moment to type its length in seconds · Undo / Redo every change.
     The moments are shared by every clip in the queue, so the same moments can be converted again with
     another model or other settings for a fair A/B comparison."""
     changed = Signal()                      # moments edited
@@ -731,6 +731,12 @@ class MomentTimeline(QWidget):
             return
         x, y = e.position().x(), e.position().y()
         mode, i = self._hit(x, y)
+        if e.button() == Qt.RightButton:                 # right-click a moment: type its length in seconds
+            if i >= 0:
+                self.select(i)
+                self._drag = None
+                self.edit_length(i)
+            return
         if e.button() != Qt.LeftButton:
             return
         self.select(i)                                   # click a moment to select it; empty space clears it
@@ -751,7 +757,8 @@ class MomentTimeline(QWidget):
                 a, b = self.moments[i]
                 self.setToolTip(f"Moment {i + 1}: {_fmt_t(a)} – {_fmt_t(a + b)}  ({b:.1f} s)\n"
                                 "Drag the numbered handle underneath to slide it · drag an arrow to resize (ends snap "
-                                "to the white line) · double-click to type its length · click to select, then Delete removes it")
+                                "to the white line) · right-click (or double-click) to type its length in seconds · "
+                                "click to select, then Delete removes it")
             else:
                 self.setToolTip("Double-click to add a moment here · move the white playhead with the Preview "
                                 "slider, then drag a moment's arrow to it — it snaps")
@@ -801,6 +808,10 @@ class MomentTimeline(QWidget):
                 self.add_moment(at=self._t(e.position().x()) - self.default_len / 2)
             return
         self._drag = None
+        self.edit_length(i)
+
+    def edit_length(self, i):
+        """Pop-up to type moment i's length in seconds (right-click or double-click a moment)."""
         a, b = self.moments[i]
         from PySide6.QtWidgets import QInputDialog
         v, ok = QInputDialog.getDouble(self, f"Moment {i + 1}", f"Length of moment {i + 1} in seconds "

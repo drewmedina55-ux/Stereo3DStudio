@@ -190,7 +190,8 @@ pick the scenes once, and every test uses exactly the same frames.
      "s moments" value.
    - Moments are **dark green** boxes at their true length, with small arrows on both ends and a **numbered
      handle** underneath. **Drag the handle** to slide a moment (only the handle slides it), **drag an arrow** to
-     change its length (the other end stays put), **double-click** it to type its length in seconds. **Click** a
+     change its length (the other end stays put), **right-click** (or double-click) it to type its length in
+     seconds in a pop-up. **Click** a
      moment to select it (bright outline) and press **Delete** (next to Clear, or the Delete key) to remove it. A short moment on a long film gets its arrows just outside it, so it's still
      easy to grab.
    - **↶ / ↷** (or Ctrl+Z / Ctrl+Y) undo and redo every change to your moments.

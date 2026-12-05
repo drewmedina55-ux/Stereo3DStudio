@@ -16,7 +16,8 @@
 - **Moments slide only by their handle:** a numbered handle under each moment slides it; dragging inside a moment
   does nothing, so resizing can't accidentally move it.
 - **Select and delete moments:** click a moment (or its handle) to select it — it gets a bright outline — and press
-  **Delete** next to Clear (or the Delete key) to remove it. Right-click no longer deletes. New moments start selected.
+  **Delete** next to Clear (or the Delete key) to remove it. Right-click no longer deletes — it opens a pop-up to type
+  the moment's length in seconds (so does double-click). New moments start selected.
 - **Undo / Redo** (↶ ↷ next to + Add moment, or Ctrl+Z / Ctrl+Y) for every change to your moments: add, slide,
   resize, type a length, remove, clear.
 - **Zoom the moments timeline** (− / + / Reset): zooms around the white line down to a 2-second view for picking
