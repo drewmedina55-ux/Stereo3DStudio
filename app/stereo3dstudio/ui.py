@@ -338,6 +338,7 @@ class MomentTimeline(QWidget):
     changed = Signal()                      # moments edited
     zoom_changed = Signal(bool)             # zoomed in?
     selection_changed = Signal(bool)        # a moment is selected?
+    view_changed = Signal()                 # zoom / pan / playhead moved (the Preview bar follows)
     playhead_moved = Signal(float)          # seconds
     history_changed = Signal(bool, bool)    # can undo, can redo
     _thumbs_ready = Signal(int, object)     # generation, [QImage]
@@ -446,6 +447,7 @@ class MomentTimeline(QWidget):
         if self.view != old:
             self._thumb_timer.start(250)                 # new pictures once the view settles
             self.zoom_changed.emit(self.zoomed())
+            self.view_changed.emit()
             self.update()
 
     def zoom(self, factor, at=None):
@@ -494,6 +496,7 @@ class MomentTimeline(QWidget):
         v0, v1 = self.view
         if self.zoomed() and not (v0 <= self.playhead <= v1):   # keep the playhead in a zoomed view
             self._set_view(self.playhead - (v1 - v0) / 2, v1 - v0)
+        self.view_changed.emit()
         self.update()
         if emit:
             self.playhead_moved.emit(self.playhead)
@@ -730,6 +733,10 @@ class MomentTimeline(QWidget):
         if self.duration <= 0:
             return
         x, y = e.position().x(), e.position().y()
+        if e.button() == Qt.MiddleButton:                # middle-drag: scroll the view left / right
+            self._pan = (x, self.view)
+            self.setCursor(Qt.ClosedHandCursor)
+            return
         mode, i = self._hit(x, y)
         if e.button() == Qt.RightButton:                 # right-click a moment: type its length in seconds
             if i >= 0:
@@ -749,6 +756,11 @@ class MomentTimeline(QWidget):
 
     def mouseMoveEvent(self, e):
         x, y = e.position().x(), e.position().y()
+        if getattr(self, "_pan", None) is not None:
+            x0, (v0, v1) = self._pan
+            span = v1 - v0
+            self._set_view(v0 - (x - x0) / max(1.0, self._strip().width()) * span, span)
+            return
         if self._drag is None:
             mode, i = self._hit(x, y)
             self.setCursor(Qt.SizeHorCursor if mode in ("left", "right") else
@@ -790,6 +802,10 @@ class MomentTimeline(QWidget):
         self.update()
 
     def mouseReleaseEvent(self, e):
+        if getattr(self, "_pan", None) is not None:
+            self._pan = None
+            self.setCursor(Qt.ArrowCursor)
+            return
         if self._drag:
             if self._before is not None and self._before != self.moments:
                 self._push(self._before)
@@ -821,6 +837,94 @@ class MomentTimeline(QWidget):
             self._push(self._copy())
             self.moments[i] = [a, float(v)]
             self._edited()
+
+
+class PlayheadBar(QWidget):
+    """The Preview slider. Its knob is placed with the moments timeline's own geometry, so it always sits exactly
+    above the white line — whole video or zoomed in. Drag it or click the track to move the playhead; arrow keys
+    step one frame (Shift: one second, Page Up / Down: ten seconds), the mouse wheel steps frames."""
+    moved = Signal(float)                   # seconds
+
+    def __init__(self, timeline, parent=None):
+        super().__init__(parent)
+        self.tl = timeline
+        self.setFixedHeight(24)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.setFocusPolicy(Qt.StrongFocus)
+        self.setCursor(Qt.PointingHandCursor)
+        self._drag = False
+
+    def _dx(self):
+        """Horizontal offset from timeline coordinates to ours."""
+        try:
+            win = self.window()
+            return self.tl.mapTo(win, QPoint(0, 0)).x() - self.mapTo(win, QPoint(0, 0)).x()
+        except Exception:
+            return 0
+
+    def _active(self):
+        return self.isEnabled() and self.tl.duration > 0
+
+    def paintEvent(self, _e):
+        from PySide6.QtGui import QPainter
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        dx = self._dx()
+        r = self.tl._strip()
+        left, right = r.left() + dx, r.right() + dx
+        cy = self.height() / 2
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor("#3a3a41"))
+        p.drawRoundedRect(QRectF(left, cy - 3, right - left, 6), 3, 3)
+        if not self._active():
+            return
+        kx = self.tl._x(self.tl.playhead) + dx
+        if kx >= left:
+            p.setBrush(QColor(ACCENT))
+            p.drawRoundedRect(QRectF(left, cy - 3, min(kx, right) - left, 6), 3, 3)
+        if left - 1 <= kx <= right + 1:
+            p.setBrush(QColor("#f4f4f6"))
+            p.drawEllipse(QPointF(kx, cy), 8, 8)
+
+    def _seek_x(self, x):
+        self.moved.emit(self.tl._t(x - self._dx()))
+
+    def mousePressEvent(self, e):
+        if self._active() and e.button() == Qt.LeftButton:
+            self._drag = True
+            self._seek_x(e.position().x())
+
+    def mouseMoveEvent(self, e):
+        if self._drag:
+            self._seek_x(e.position().x())
+
+    def mouseReleaseEvent(self, e):
+        self._drag = False
+
+    def _step(self, sec):
+        if self._active():
+            self.moved.emit(max(0.0, min(self.tl.duration, self.tl.playhead + sec)))
+
+    def keyPressEvent(self, e):
+        frame = 1 / 30
+        k, shift = e.key(), bool(e.modifiers() & Qt.ShiftModifier)
+        steps = {Qt.Key_Left: -1, Qt.Key_Right: 1}
+        if k in steps:
+            self._step(steps[k] * (1.0 if shift else frame))
+        elif k in (Qt.Key_PageUp, Qt.Key_PageDown):
+            self._step(10.0 if k == Qt.Key_PageUp else -10.0)
+        elif k == Qt.Key_Home:
+            self._step(-self.tl.duration)
+        elif k == Qt.Key_End:
+            self._step(self.tl.duration)
+        else:
+            super().keyPressEvent(e)
+
+    def wheelEvent(self, e):
+        d = e.angleDelta().y() or e.angleDelta().x()
+        if d:
+            self._step((1 if d > 0 else -1) / 30)
+        e.accept()
 
 
 class ScrubView(QLabel):
@@ -1924,22 +2028,21 @@ class MainWindow(QMainWindow):
         tg.setContentsMargins(20, 16, 20, 16)
         tg.setHorizontalSpacing(12)
         tg.setVerticalSpacing(10)
-        self.preview_time = QSlider(Qt.Horizontal)
-        self.preview_time.setRange(0, 100000)
-        self.preview_time.setSingleStep(1)
-        self.preview_time.setPageStep(1000)
+        self.timeline = MomentTimeline()
+        self.preview_time = PlayheadBar(self.timeline)       # knob always above the timeline's white line
         self.preview_time.setEnabled(False)
-        self.preview_time.valueChanged.connect(self._preview_time_label)
+        self.preview_time.moved.connect(self._preview_moved)
+        self.timeline.view_changed.connect(self.preview_time.update)
         self.lbl_ptime = QLabel("—")
         self.lbl_ptime.setObjectName("muted")
-        self.lbl_ptime.setFixedWidth(56)
         self.btn_preview = QPushButton("Preview frame")
         self.btn_preview.clicked.connect(self.preview_selected)
-        prow = QHBoxLayout()
-        prow.addWidget(self.preview_time, 1)
-        prow.addWidget(self.lbl_ptime)
-        tg.addWidget(section("Preview"), 0, 0)
-        tg.addLayout(prow, 0, 1)
+        pcol = QVBoxLayout()
+        pcol.setSpacing(0)
+        pcol.addWidget(section("Preview"))
+        pcol.addWidget(self.lbl_ptime)
+        tg.addLayout(pcol, 0, 0)
+        tg.addWidget(self.preview_time, 0, 1)             # same column and width as the timeline below
         tg.addWidget(self.btn_preview, 0, 2)
 
         self.sp_reel_total = QSpinBox()
@@ -1962,7 +2065,6 @@ class MainWindow(QMainWindow):
         tg.addWidget(self.btn_reel, 1, 2)
 
         # your own moments: same moments every time -> fair A/B tests of models and settings
-        self.timeline = MomentTimeline()
         self.timeline.changed.connect(self._moments_changed)
         self.timeline.playhead_moved.connect(self._timeline_scrubbed)
         self.btn_add_moment = QPushButton("+ Add moment")
@@ -2046,7 +2148,6 @@ class MainWindow(QMainWindow):
         tg.addLayout(mcol, 2, 1)
         tg.addWidget(self.btn_moments, 2, 2, Qt.AlignTop)
         self.sp_reel_clip.valueChanged.connect(lambda v: setattr(self.timeline, "default_len", float(v)))
-        self.preview_time.valueChanged.connect(self._preview_slider_to_timeline)
 
         self.ed_out = QLineEdit()
         self.ed_out.setPlaceholderText("Empty = a “3D” folder next to each source file")
@@ -2951,8 +3052,9 @@ class MainWindow(QMainWindow):
 
     def _preview_time_label(self, *_):
         if getattr(self, "_dur", 0) > 0:
-            t = self._dur * self.preview_time.value() / 100000.0
-            self.lbl_ptime.setText(f"{int(t // 60)}:{t % 60:04.1f}")
+            t = self.timeline.playhead                    # hundredths, so single-frame steps show
+            h, mm, sec = int(t // 3600), int(t % 3600 // 60), t % 60
+            self.lbl_ptime.setText(f"{h}:{mm:02d}:{sec:05.2f}" if h else f"{mm}:{sec:05.2f}")
         else:
             self.lbl_ptime.setText("—")
 
@@ -3048,16 +3150,15 @@ class MainWindow(QMainWindow):
 
     def _timeline_scrubbed(self, t):
         self.scrub.seek(t)
-        if getattr(self, "_dur", 0) > 0:
-            self.preview_time.blockSignals(True)
-            self.preview_time.setValue(int(round(t / self._dur * 100000)))
-            self.preview_time.blockSignals(False)
-            self._preview_time_label()
+        self._preview_time_label()
+        self.preview_time.update()
 
-    def _preview_slider_to_timeline(self, v):
+    def _preview_moved(self, t):
+        """The Preview bar moved: move the white line, the 2D view and the time label with it."""
         if getattr(self, "_dur", 0) > 0:
-            self.timeline.set_playhead(self._dur * v / 100000.0)
+            self.timeline.set_playhead(t)
             self.scrub.seek(self.timeline.playhead)
+            self._preview_time_label()
 
     def moments_preview(self):
         if self.converter.running():

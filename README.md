@@ -196,8 +196,11 @@ pick the scenes once, and every test uses exactly the same frames.
      easy to grab.
    - **↶ / ↷** (or Ctrl+Z / Ctrl+Y) undo and redo every change to your moments.
    - **Zoom − / + / Reset** zooms the timeline around the white line for picking exact frames — the filmstrip
-     shows the exact frames of the zoomed range, the ruler gets finer, the mouse wheel scrolls a zoomed timeline
-     and Ctrl + wheel zooms. A zoomed view follows the white line as you move the Preview slider.
+     shows the exact frames of the zoomed range, the ruler gets finer, the mouse wheel or a **middle-mouse drag**
+     scrolls a zoomed timeline and Ctrl + wheel zooms. A zoomed view follows the white line as you move the Preview
+     slider.
+   - The **Preview slider's knob always sits exactly above the white line** — whole video or zoomed in. Arrow keys
+     step one frame (Shift: one second, Page Up / Down: ten seconds) and the time shows to the hundredth.
    - **Snap to the white line:** the white playhead is moved only with the **Preview** slider (clicking the
      timeline never moves it). Find a good start with the slider, drag a moment's left arrow near the line and it
      snaps exactly to it (the line lights up green); then slide on to a good end and snap the right arrow the same

@@ -23,6 +23,10 @@
 - **Zoom the moments timeline** (− / + / Reset): zooms around the white line down to a 2-second view for picking
   exact frames; the filmstrip reloads with the exact frames of the zoomed range and the ruler shows hundredths of a
   second. The mouse wheel scrolls a zoomed timeline, Ctrl + wheel zooms, and the view follows the white line.
+- **The Preview slider lines up with the timeline:** its knob is placed with the timeline's own geometry, so it is
+  always exactly above the white line, also when zoomed in. Arrow keys step one frame (Shift: 1 s, Page Up/Down:
+  10 s), the wheel steps frames, and the time (shown under PREVIEW) has hundredths.
+- **Middle-mouse drag** scrolls the moments timeline left and right.
 - **Snap moments to the playhead:** the white line is moved only with the Preview slider (clicking the timeline no
   longer moves it). Drag a moment's arrow near the line and that end snaps exactly to it — the line turns green while
   snapped — so you can set a start, slide on, and set an end. Moving a moment snaps its start or end too. The Preview
